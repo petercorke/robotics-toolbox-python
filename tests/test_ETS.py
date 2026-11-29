@@ -814,7 +814,8 @@ class TestETS(unittest.TestCase):
         nt.assert_almost_equal(rx.jacob0(q), np.array([[0, 0, 0, 1, 0, 0]]).T)
         nt.assert_almost_equal(ry.jacob0(q), np.array([[0, 0, 0, 0, 1, 0]]).T)
         nt.assert_almost_equal(rz.jacob0(q), np.array([[0, 0, 0, 0, 0, 1]]).T)
-        nt.assert_almost_equal(r.jacob0(q), np.eye(6))
+        nt.assert_array_equal(r.jindices, np.arange(r.n))
+        nt.assert_almost_equal(r.jacob0(np.zeros(r.n)), np.eye(6))
 
     def test_jacobe(self):
         q = [0.0]
@@ -833,7 +834,8 @@ class TestETS(unittest.TestCase):
         nt.assert_almost_equal(rx.jacobe(q), np.array([[0, 0, 0, 1, 0, 0]]).T)
         nt.assert_almost_equal(ry.jacobe(q), np.array([[0, 0, 0, 0, 1, 0]]).T)
         nt.assert_almost_equal(rz.jacobe(q), np.array([[0, 0, 0, 0, 0, 1]]).T)
-        nt.assert_almost_equal(r.jacobe(q), np.eye(6))
+        nt.assert_array_equal(r.jindices, np.arange(r.n))
+        nt.assert_almost_equal(r.jacobe(np.zeros(r.n)), np.eye(6))
 
     def test_jacob0_sym(self):
         x = sympy.Symbol("x")
