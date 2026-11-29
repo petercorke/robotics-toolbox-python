@@ -99,7 +99,9 @@ class ETS(BaseETS[ET]):
         elif arg is not None:
             raise TypeError("Invalid arg")
 
-        self._auto_jindex = False
+        parts = arg if isinstance(arg, list) else ([] if arg is None else [arg])
+        if self._renumber_composed_joints(parts):
+            return
 
         # Check if jindices are set
         joints = self.joints()
@@ -131,21 +133,12 @@ class ETS(BaseETS[ET]):
                 "You can not have some jindices set for the ET's in arg. It must be all"
                 " or none"
             )  # pragma: nocover
-        elif jindices == 0 and self.n > 0:
-            # Set them ourself
-            for j, joint in enumerate(joints):
-                joint.jindex = j
-
-            self._auto_jindex = True
 
     def __mul__(self, other: ET | ETS) -> ETS:
-        if isinstance(other, ET):
-            return ETS([*self._data, other])
-        else:
-            return ETS([*self._data, *other._data])  # pragma: nocover
+        return ETS([self, other])
 
     def __rmul__(self, other: ET | ETS) -> ETS:
-        return ETS([other, *self._data])  # pragma: nocover
+        return ETS([other, self])  # pragma: nocover
 
     def __imul__(self, rest: ET | ETS) -> ETS:
         return self + rest  # pragma: nocover
