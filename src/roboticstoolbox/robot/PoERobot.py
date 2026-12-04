@@ -5,6 +5,7 @@ from typing import Any
 
 # PoERobot
 import numpy as np
+from ansitable import ANSITable, Column
 from spatialmath import SE3, Twist3
 from spatialmath.base import skew
 
@@ -12,6 +13,8 @@ from roboticstoolbox.ets.ET import ET
 from roboticstoolbox.ets.ETS import ETS
 from roboticstoolbox.robot.Link import Link
 from roboticstoolbox.robot.Robot import Robot
+from roboticstoolbox.tools.params import rtb_get_param
+from roboticstoolbox.tools.types import ArrayLike
 
 
 class PoELink(Link):
@@ -198,15 +201,107 @@ class PoERobot(Robot):
     def __str__(self) -> str:
         """
         Pretty prints the PoE Model of the robot.
-        :return: Pretty print of the robot model
-        :rtype: str
-        """
-        s = "PoERobot:\n"
-        for j, link in enumerate(self.links):
-            s += f"  {j}: {link.S}\n"
 
-        s += f"  T0: {self.T0.strline()}"
+        :returns: Pretty print of the robot model
+
+        The table of screw axes and the home pose is the one given by
+        :meth:`table`.
+        """
+        unicode = rtb_get_param("unicode")
+        border = "thin" if unicode else "ascii"
+
+        s = f"{self._class_label()}: {self.name}"
+        if self.manufacturer is not None and len(self.manufacturer) > 0:
+            s += f" (by {self.manufacturer})"
+        s += f", {self.n} joints ({self.structure}), product of exponentials\n"
+
+        s += str(self.table(border))
+
+        # show named configurations
+        s += self.configurations_str(border=border)
+
         return s
+
+    def table(self, border: str | None = None) -> ANSITable:
+        """
+        Table of the screw axes and the home pose
+
+        :param border: border style of the table, any style known to
+            ``ansitable``, for example ``"ascii"``, ``"thin"`` or ``"thick"``.
+            Defaults to ``"thin"`` if the ``unicode`` parameter is set, else
+            ``"ascii"``, as used by ``print(robot)``.
+        :returns: table of the screw axes, one row per joint, then the home pose
+
+        The table has one row per joint, giving the joint's type and its screw
+        axis in the base frame, as shown by ``print(robot)``: the unit
+        direction of the axis and, for a revolute joint, the point on the axis
+        closest to the origin. The axis of a prismatic joint has a direction
+        but no fixed point, so its point is left blank.
+
+        The last row is the home pose ``T0``, the end-effector pose when all
+        the joint coordinates are zero, as roll-pitch-yaw angles in degrees
+        (XYZ order) and a translation. A horizontal rule separates it from the
+        joints in the text table.
+
+        The returned object can be printed as a table with a text border, or
+        rendered in a markup format by its methods such as ``markdown()``,
+        ``latex()``, ``html()`` or ``rest()``.
+
+        .. rubric:: Examples
+
+        .. runblock:: pycon
+
+            >>> from roboticstoolbox import PoERobot, PoERevolute, PoEPrismatic
+            >>> from spatialmath import SE3
+            >>> link1 = PoERevolute([0, 0, 1], [0, 0, 0])
+            >>> link2 = PoERevolute([0, 1, 0], [0, 0, 0.2])
+            >>> link3 = PoEPrismatic([0, 1, 0])
+            >>> robot = PoERobot([link1, link2, link3], SE3.Trans(0.3, 0, 0.5))
+            >>> print(robot.table())
+            >>> robot.table().markdown()
+
+        .. versionadded:: 1.5.1
+        """
+
+        if border is None:
+            border = "thin" if rtb_get_param("unicode") else "ascii"
+
+        def vec(v: ArrayLike, unit: str = "") -> str:
+            # 4 significant figures, as for the DH parameters, with rounding
+            # error and -0 shown as 0
+            a = np.where(np.abs(v) < 1e-12, 0.0, v) + 0.0
+            return ", ".join(f"{x:.4g}{unit}" for x in a)
+
+        table = ANSITable(
+            Column("joint", headalign="^", colalign=">"),
+            Column("type", headalign="^", colalign="<"),
+            Column("direction", headalign="^", colalign="<"),
+            Column("point", headalign="^", colalign="<"),
+            border=border,
+        )
+
+        # the first link is the base and the last link is the end effector,
+        # neither of them has a joint
+        for j, link in enumerate(self.links[1:-1]):
+            S = link.S
+            if link.isrevolute:
+                # unit revolute twist: w is the direction of the axis, and
+                # the pole is the point on the axis closest to the origin
+                table.row(f"q{j + 1}", "revolute", vec(S.w), vec(S.pole))
+            else:
+                # unit prismatic twist: w is zero and v is the direction
+                table.row(f"q{j + 1}", "prismatic", vec(S.v), "")
+
+        table.rule()
+        T0 = self.T0
+        table.row(
+            "T0",
+            "home pose",
+            "rpy/xyz = " + vec(T0.rpy(unit="deg", order="xyz"), unit="\u00b0"),
+            "t = " + vec(T0.t),
+        )
+
+        return table
 
     def __repr__(self) -> str:
         s = "PoERobot([\n"
