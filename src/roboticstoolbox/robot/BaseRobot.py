@@ -532,7 +532,6 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             Defaults to ``"thin"`` if the ``unicode`` parameter is set, else
             ``"ascii"``, as used by ``print(robot)``.
         :returns: table of the links, one row per link
-        :rtype: ANSITable
 
         The table has one row per link, giving its index, its name, its joint
         index if it has a joint, the name of its parent link, and the ETS

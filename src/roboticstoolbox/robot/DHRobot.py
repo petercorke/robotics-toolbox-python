@@ -356,7 +356,6 @@ class DHRobot(Robot):
             Defaults to ``"thin"`` if the ``unicode`` parameter is set, else
             ``"ascii"``, as used by ``print(robot)``.
         :returns: table of the kinematic parameters, one row per link
-        :rtype: ANSITable
 
         The table has one row per link, giving the link's kinematic parameters
         in standard or modified DH form, as shown by ``print(robot)``, with
