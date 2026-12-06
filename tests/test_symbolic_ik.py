@@ -734,3 +734,43 @@ def test_generated_rust_smoke():
     assert "pub fn ikine(t: &[f64; 16], tol: f64) -> IkResult" in code
     assert code.count("{") == code.count("}")
     assert code.count("(") == code.count(")")
+
+
+def test_c_floating():
+    """Integer literals in C expressions become floating point, names do not."""
+    f = sik._c_floating
+    assert f("2*x3_4 + pow(C1, 2) - 1e-09") == "2.0*x3_4 + pow(C1, 2.0) - 1e-09"
+    assert f("atan2c(ctx, 0, -S5) + 0.5 + 1.5e+10") == (
+        "atan2c(ctx, 0.0, -S5) + 0.5 + 1.5e+10"
+    )
+
+
+def test_generated_c_misra_friendly():
+    """
+    The generated C has braces round every ``continue``, defines M_PI_2, and
+    compiles as strict C99 without warnings.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    import roboticstoolbox as rtb
+
+    code = _emit(_make_plan(rtb.models.DH.Puma560()), "c", "ikine")
+    for line in code.splitlines():
+        if "continue" in line:
+            assert "{ continue; }" in line, line
+    assert "#define M_PI_2" in code
+
+    cc = shutil.which("cc") or shutil.which("gcc")
+    if cc:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ik.c"
+            path.write_text(code, encoding="utf-8")
+            subprocess.run(
+                [cc, "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror", "-c"]
+                + [str(path), "-o", str(Path(tmp) / "ik.o")],
+                check=True,
+                capture_output=True,
+            )
