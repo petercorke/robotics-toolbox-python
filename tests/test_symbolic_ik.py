@@ -768,7 +768,8 @@ def test_generated_c_misra_friendly():
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "ik.c"
             path.write_text(code, encoding="utf-8")
-            subprocess.run(
+            # argv list (no shell); cc comes from shutil.which, the rest is fixed
+            subprocess.run(  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit.dangerous-subprocess-use-audit
                 [cc, "-std=c99", "-pedantic", "-Wall", "-Wextra", "-Werror", "-c"]
                 + [str(path), "-o", str(Path(tmp) / "ik.o")],
                 check=True,
