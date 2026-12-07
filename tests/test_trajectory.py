@@ -97,6 +97,59 @@ class TestTrajectory(unittest.TestCase):
                 nt.assert_allclose(trajectory.qd, np.full(3, qf - q0))
                 nt.assert_allclose(trajectory.qdd, np.zeros(3))
 
+    def test_trapezoidal_profile_array_matches_scalar_at_phase_boundaries(self) -> None:
+        for q0, qf, velocity in (
+            (0.0, 2.0, None),
+            (2.0, 0.0, None),
+            (0.0, 2.0, 1.0),
+            (0.0, 2.0, 2.0),
+            (1.0, 1.0, None),
+        ):
+            with self.subTest(q0=q0, qf=qf, velocity=velocity):
+                duration = 2.0
+                profile = tr.trapezoidal_func(q0, qf, duration, V=velocity)
+                blend = profile.tb if np.isfinite(profile.tb) else duration / 2
+                times = np.array(
+                    [
+                        [-0.2, 0.0, np.nextafter(blend, -np.inf), blend],
+                        [
+                            np.nextafter(blend, np.inf),
+                            duration - blend,
+                            np.nextafter(duration - blend, np.inf),
+                            duration,
+                        ],
+                        [
+                            np.nextafter(duration, np.inf),
+                            duration + 0.2,
+                            -np.inf,
+                            np.nan,
+                        ],
+                    ]
+                ).T
+                for sample_times in (times, np.tile(times, (1, 4))):
+                    expected = np.asarray([profile(t) for t in sample_times.flat]).T
+                    for signal, reference in zip(profile(sample_times), expected):
+                        self.assertEqual(signal.shape, sample_times.shape)
+                        nt.assert_allclose(
+                            signal, reference.reshape(sample_times.shape), atol=1e-14
+                        )
+                for signal in profile(np.empty((0, 3))):
+                    self.assertEqual(signal.shape, (0, 3))
+
+    def test_trapezoidal_profile_ignores_polynomials_for_out_of_range_times(
+        self,
+    ) -> None:
+        profile = tr.trapezoidal_func(0.0, 1.0, 1.0)
+        with np.errstate(over="raise"):
+            position, velocity, acceleration = profile(np.tile([-1e200, 1e200], 32))
+        nt.assert_array_equal(position, np.tile([0.0, 1.0], 32))
+        nt.assert_array_equal(velocity, np.zeros(64))
+        nt.assert_array_equal(acceleration, np.zeros(64))
+
+        long_profile = tr.trapezoidal_func(0.0, 1.0, 1e200)
+        for signal in long_profile(np.tile([-1.0, 0.0], 32)):
+            nt.assert_array_equal(signal, np.zeros(64))
+
     def test_mtraj_time_origin(self) -> None:
         elapsed = np.linspace(0, 2, 9)
         for generator in (tr.quintic, tr.trapezoidal):

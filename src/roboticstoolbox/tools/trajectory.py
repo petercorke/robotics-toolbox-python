@@ -746,43 +746,66 @@ class TrapezoidalProfile:
         :param t: time, or array of times
         :return: position, velocity and acceleration, each with the shape of ``t``
         """
-        q0, qf, T, V, tb, a = self._q0, self._qf, self._T, self.V, self.tb, self._a
-
         times = np.asarray(t, dtype=float)
-        p = np.empty(times.shape)
-        pd = np.empty(times.shape)
-        pdd = np.empty(times.shape)
-        for k, tk in enumerate(times.flat):
-            if tk < 0:
-                pk, pdk, pddk = q0, 0.0, 0.0
-            elif tb == 0 and tk <= T:
-                pk = q0 + V * tk
-                pdk = V
-                pddk = 0.0
-            elif tk <= tb:
-                # initial blend
-                pk = q0 + a / 2 * tk**2
-                pdk = a * tk
-                pddk = a
-            elif tk <= (T - tb):
-                # linear motion
-                pk = (qf + q0 - V * T) / 2 + V * tk
-                pdk = V
-                pddk = 0.0
-            elif tk <= T:
-                # final blend
-                pk = qf - a / 2 * T**2 + a * T * tk - a / 2 * tk**2
-                pdk = a * T - a * tk
-                pddk = -a
-            else:
-                pk, pdk, pddk = qf, 0.0, 0.0
-            p.flat[k] = pk
-            pd.flat[k] = pdk
-            pdd.flat[k] = pddk
-
         if times.ndim == 0:
-            return p[()], pd[()], pdd[()]
+            return self._sample(times[()])
+
+        # For short inputs, allocating masks costs more than scalar evaluation.
+        if times.size == 0:
+            return np.empty(times.shape), np.empty(times.shape), np.empty(times.shape)
+        if times.size < 32:
+            samples = np.array([self._sample(tk) for tk in times.flat], dtype=float)
+            p, pd, pdd = np.ascontiguousarray(samples.T).reshape((3, *times.shape))
+            return p, pd, pdd
+
+        q0, qf, T, V, tb, a = self._q0, self._qf, self._T, self.V, self.tb, self._a
+        # Start with the values after arrival; replace each disjoint region in the
+        # same order as the scalar calculation. Evaluate only the selected times,
+        # so far-out times cannot overflow an unused polynomial.
+        p = np.full(times.shape, qf, dtype=float)
+        pd = np.zeros_like(p)
+        pdd = np.zeros_like(p)
+        before = times < 0
+        p[before] = q0
+        if tb == 0:
+            linear = ~before & (times <= T)
+            p[linear] = q0 + V * times[linear]
+            pd[linear] = V
+            return p, pd, pdd
+
+        accelerating = ~before & (times <= tb)
+        ta = times[accelerating]
+        p[accelerating] = q0 + a / 2 * ta**2
+        pd[accelerating] = a * ta
+        pdd[accelerating] = a
+
+        linear = ~before & ~accelerating & (times <= T - tb)
+        p[linear] = (qf + q0 - V * T) / 2 + V * times[linear]
+        pd[linear] = V
+
+        decelerating = ~before & ~accelerating & ~linear & (times <= T)
+        td = times[decelerating]
+        if td.size:
+            p[decelerating] = qf - a / 2 * T**2 + a * T * td - a / 2 * td**2
+            pd[decelerating] = a * T - a * td
+            pdd[decelerating] = -a
         return p, pd, pdd
+
+    def _sample(self, t: np.float64) -> tuple[np.float64, np.float64, np.float64]:
+        q0, qf, T, V, tb, a = self._q0, self._qf, self._T, self.V, self.tb, self._a
+        zero = np.float64(0)
+        if t < 0:
+            return np.float64(q0), zero, zero
+        if tb == 0 and t <= T:
+            return q0 + V * t, np.float64(V), zero
+        if t <= tb:
+            return q0 + a / 2 * t**2, a * t, np.float64(a)
+        if t <= T - tb:
+            return (qf + q0 - V * T) / 2 + V * t, np.float64(V), zero
+        if t <= T:
+            position = qf - a / 2 * T**2 + a * T * t - a / 2 * t**2
+            return position, a * T - a * t, np.float64(-a)
+        return np.float64(qf), zero, zero
 
 
 def trapezoidal_func(
