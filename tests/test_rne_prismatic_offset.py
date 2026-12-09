@@ -74,7 +74,7 @@ def test_prismatic_offset_python_matches_compiled_path(mdh: bool) -> None:
 
 @pytest.mark.skipif(not _C_AVAILABLE, reason="compiled _frne_c extension not built")
 @pytest.mark.parametrize("mdh", [False, True])
-def test_zero_offset_flipped_joint_preserves_existing_native_parity(mdh: bool) -> None:
+def test_zero_offset_flipped_slider(mdh: bool) -> None:
     # The flipped slider puts the point mass at distance rho = 0.2 - q2 from
     # the first joint axis, so tau1 = m (rho^2 qdd1 + 2 rho rhod qd1) and
     # tau2 = -m (rhodd - rho qd1^2), with rhod = -qd2 and rhodd = -qdd2 (#1011).

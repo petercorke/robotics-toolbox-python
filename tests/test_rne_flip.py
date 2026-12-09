@@ -63,7 +63,7 @@ def test_dh_vertical_slider(method: str, mdh: bool, flip: bool) -> None:
     # height is +-q2, so the joint force is m qdd2 +- m g.  The massless first
     # joint turns about the same vertical axis and carries no torque.  It is
     # there because the compiled path mishandles a prismatic first joint,
-    # flipped or not, which is a separate problem.
+    # flipped or not (#1012).
     m = 2.0
     if mdh:
         links = [rtb.RevoluteMDH(), rtb.PrismaticMDH(flip=flip, m=m, qlim=[-1, 1])]
@@ -141,8 +141,7 @@ def test_urdf_vertical_slider(axis: str, sign: int) -> None:
 
 def _dh_params(rng: np.random.Generator, n: int) -> list[dict]:
     # The first joint is revolute: the compiled path disagrees with
-    # rne_python when the first joint is prismatic, flipped or not, which is
-    # a separate problem.
+    # rne_python when the first joint is prismatic, flipped or not (#1012).
     params = []
     for j in range(n):
         prismatic = j > 0 and rng.random() < 0.4
