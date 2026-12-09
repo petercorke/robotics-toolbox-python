@@ -75,9 +75,9 @@ def test_prismatic_offset_python_matches_compiled_path(mdh: bool) -> None:
 @pytest.mark.skipif(not _C_AVAILABLE, reason="compiled _frne_c extension not built")
 @pytest.mark.parametrize("mdh", [False, True])
 def test_zero_offset_flipped_joint_preserves_existing_native_parity(mdh: bool) -> None:
-    # This offset fix must preserve existing zero-offset behaviour. General
-    # flipped-joint dynamics also require changes to velocity/effort signs and
-    # the compiled link representation, which are outside this regression.
+    # The flipped slider puts the point mass at distance rho = 0.2 - q2 from
+    # the first joint axis, so tau1 = m (rho^2 qdd1 + 2 rho rhod qd1) and
+    # tau2 = -m (rhodd - rho qd1^2), with rhod = -qd2 and rhodd = -qdd2 (#1011).
     if mdh:
         links = [
             rtb.RevoluteMDH(),
@@ -95,5 +95,5 @@ def test_zero_offset_flipped_joint_preserves_existing_native_parity(mdh: bool) -
 
     native = robot.rne(q, qd, qdd)
 
-    npt.assert_allclose(native, [1.088, -0.5576], atol=1e-13)
+    npt.assert_allclose(native, [0.3536, -0.4488], atol=1e-13)
     npt.assert_allclose(robot.rne_python(q, qd, qdd), native, atol=1e-13)
