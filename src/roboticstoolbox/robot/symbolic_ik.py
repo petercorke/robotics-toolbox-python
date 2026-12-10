@@ -1310,6 +1310,20 @@ def _make_plan(
     )
 
 
+_INT_LITERAL = re.compile(r"(?<![\w.])(?<![eE][+-])\d+(?![\w.])")
+
+
+def _c_floating(text: str) -> str:
+    """
+    Write the integer literals in a C or C++ expression as floating point
+
+    ``2*x`` becomes ``2.0*x``, so that no expression mixes an integer with a
+    double (MISRA C:2012 rules 10.3 and 10.4).  Names, such as ``x3_4``, and
+    floating point literals, such as ``1e-09``, are not changed.
+    """
+    return _INT_LITERAL.sub(lambda m: m.group(0) + ".0", text)
+
+
 class _Emitter:
     """
     Write a plan as source code
@@ -1795,6 +1809,9 @@ class _CEmitter(_Emitter):
     language = "c"
     math_prefix = ""  # C++ uses std::
 
+    def expr(self, e: sp.Expr) -> str:
+        return _c_floating(super().expr(e))
+
     def pose_lines(self) -> list[str]:
         p = self.plan.pose
         return [
@@ -1810,6 +1827,12 @@ class _CEmitter(_Emitter):
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
+#endif
+#ifndef M_PI_2
+#define M_PI_2 1.57079632679489661923
+#endif
+#ifndef M_PI_4
+#define M_PI_4 0.78539816339744830962
 #endif
 
 #define IKINE_DOF {n}
@@ -1828,16 +1851,23 @@ typedef struct {{
 
 static double safe_sqrt(double x) {{
     /* round-off can make a zero argument slightly negative */
-    return x < -1e-9 ? NAN : sqrt(x > 0.0 ? x : 0.0);
+    double r = NAN;
+    if (x >= -1e-9) {{
+        r = sqrt((x > 0.0) ? x : 0.0);
+    }}
+    return r;
 }}
 
 static double atan2c(ik_ctx *ctx, double y, double x) {{
-    if (isnan(x) || isnan(y)) return NAN;
-    if (hypot(y, x) < IKINE_SINGULARITY_TOL) {{
-        ctx->singular = 1;  /* the joint is undetermined */
-        return NAN;
+    double r = NAN;
+    if ((isnan(x) == 0) && (isnan(y) == 0)) {{
+        if (hypot(y, x) < IKINE_SINGULARITY_TOL) {{
+            ctx->singular = 1;  /* the joint is undetermined */
+        }} else {{
+            r = atan2(y, x);
+        }}
     }}
-    return atan2(y, x);
+    return r;
 }}
 
 @@POLY@@
@@ -1846,6 +1876,9 @@ static double atan2c(ik_ctx *ctx, double y, double x) {{
  * T is the 4x4 end-effector pose, row-major.  Solutions are written to
  * solutions[0..*count-1], each IKINE_DOF joint values.
  */
+ik_status {self.name}(const double T[16], double tol,
+                  double solutions[IKINE_MAX_SOLUTIONS][IKINE_DOF], int *count);
+
 ik_status {self.name}(const double T[16], double tol,
                   double solutions[IKINE_MAX_SOLUTIONS][IKINE_DOF], int *count) {{
     ik_ctx ctx_ = {{0}};
@@ -1858,7 +1891,9 @@ ik_status {self.name}(const double T[16], double tol,
         self.put("*count = 0;")
 
     def footer(self) -> None:
-        self.put("return ctx->singular ? IK_SINGULAR : (*count > 0 ? IK_OK : IK_UNREACHABLE);")
+        self.put(
+            "return (ctx->singular != 0) ? IK_SINGULAR : ((*count > 0) ? IK_OK : IK_UNREACHABLE);"
+        )
         self.depth = 0
         self.put("}")
 
@@ -1891,7 +1926,7 @@ ik_status {self.name}(const double T[16], double tol,
         self.put(f"const double {q} = {s};")
 
     def skip_if_nan(self, q: str) -> None:
-        self.put(f"if ({self.math_prefix}isnan({q})) continue;")
+        self.put(f"if ({self.math_prefix}isnan({q}) != 0) {{ continue; }}")
 
     def sin(self, q: str) -> str:
         return f"{self.math_prefix}sin({q})"
@@ -1910,7 +1945,7 @@ ik_status {self.name}(const double T[16], double tol,
         self.put(f"err = {m}fmax(err, {m}fabs({e} - {pose}));")
 
     def check(self, e: str) -> None:
-        self.put(f"if ({self.math_prefix}fabs({e}) > tol) continue;  /* a wrong alternative */")
+        self.put(f"if ({self.math_prefix}fabs({e}) > tol) {{ continue; }}  /* a wrong alternative */")
 
     def push(self, guarded: bool) -> None:
         self.put(
@@ -1938,6 +1973,12 @@ class _CxxEmitter(_CEmitter):
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
+#endif
+#ifndef M_PI_2
+#define M_PI_2 1.57079632679489661923
+#endif
+#ifndef M_PI_4
+#define M_PI_4 0.78539816339744830962
 #endif
 
 constexpr double IKINE_SINGULARITY_TOL = {SINGULARITY_TOL!r};
