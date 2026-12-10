@@ -57,6 +57,29 @@ class BaseETS(MutableSequence[ETT]):
         self._data: list[ETT] = []
         self._fknm_stale = True
         self._BaseETS__fknm: Any = None
+        self._auto_jindex = False
+        # The legacy auto-fill path may still include an explicit prefix.
+        self._all_indices_implicit = False
+
+    def _renumber_composed_joints(self, parts: Iterable[ETT | BaseETS[ETT]]) -> bool:
+        """Reassign local indices on copied joints only when no part has explicit indices."""
+        for part in parts:
+            if isinstance(part, BaseETS):
+                joints = part.joints()
+                if joints and (
+                    not part._auto_jindex
+                    or not part._all_indices_implicit
+                    or any(joint.jindex != i for i, joint in enumerate(joints))
+                ):
+                    return False
+            elif part.isjoint and part.jindex is not None:
+                return False
+
+        joints = self.joints()
+        for i, joint in enumerate(joints):
+            joint.jindex = i
+        self._auto_jindex = self._all_indices_implicit = bool(joints)
+        return True
 
     # ------------------------------------------------------------------
     # MutableSequence abstract methods
