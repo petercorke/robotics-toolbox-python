@@ -446,6 +446,30 @@ class TestERobot(unittest.TestCase):
         self.assertEqual(a.m, 1)
         self.assertEqual(b.m, 1)
 
+    def test_friction_static_links(self):
+        # friction(qd) has one entry per joint, each from that joint's own
+        # friction parameters, when the robot also has static links (a base
+        # before the first joint, a fixed offset between joints), as URDF
+        # models do.  It indexed self.links[0..n-1], so it used the static
+        # links' parameters and skipped the last joints.
+        base = Link(ets=ETS(ET.tz(0.1)), m=1, name="base")
+        j1 = Link(
+            ets=ETS(ET.Rz()), m=1, B=0.1, Tc=[0.3, -0.3], G=2, parent=base, name="j1"
+        )
+        mid = Link(ets=ETS(ET.tx(1)), m=0.5, parent=j1, name="mid")
+        j2 = Link(
+            ets=ETS(ET.Rz()), m=1, B=0.2, Tc=[0.4, -0.5], G=3, parent=mid, name="j2"
+        )
+        robot = ERobot([base, j1, mid, j2], name="static links around joints")
+        self.assertEqual(robot.n, 2)
+
+        qd = np.r_[0.5, -0.25]
+        nt.assert_array_almost_equal(
+            robot.friction(qd), [j1.friction(qd[0]), j2.friction(qd[1])]
+        )
+        # and these are not zero, so the check above means something
+        self.assertTrue(np.all(robot.friction(qd) != 0))
+
 
 class TestERobot2(unittest.TestCase):
     def test_plot(self):
