@@ -1047,7 +1047,7 @@ class DHRobot(Robot):
             T.append(Tj)
 
         if self._tool is not None:
-            T[-1] *= self._tool
+            T[-1] *= self.tool
 
         return T
 
