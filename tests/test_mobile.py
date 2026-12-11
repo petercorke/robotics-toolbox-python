@@ -337,6 +337,19 @@ class DriversTest(unittest.TestCase):
         self.assertEqual(GOAL_STYLE["marker"], "D")
         self.assertEqual(PATH_STYLE["linewidth"], 3)
 
+    def test_style_format_strings(self):
+        from roboticstoolbox.mobile.drivers import GOAL_STYLE, PATH_STYLE
+
+        rp = rtb.RandomPath(workspace=10, goal_style="bs")
+        self.assertEqual(rp._goal_style["marker"], "s")
+        self.assertEqual(rp._goal_style["color"], "b")
+        self.assertEqual(rp._goal_style["markersize"], GOAL_STYLE["markersize"])
+
+        pp = rtb.PurePursuit([[0, 10], [0, 10]], path_style="b--")
+        self.assertEqual(pp._path_style["color"], "b")
+        self.assertEqual(pp._path_style["linestyle"], "--")
+        self.assertEqual(pp._path_style["linewidth"], PATH_STYLE["linewidth"])
+
     def test_goalmarkerstyle_deprecated(self):
         with self.assertWarns(DeprecationWarning):
             rp = rtb.RandomPath(workspace=10, goalmarkerstyle=dict(marker="s"))

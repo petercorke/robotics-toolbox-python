@@ -349,8 +349,8 @@ class PRMPlanner(PlannerBase):
     def plot(
         self,
         *args: Any,
-        vertex_style: dict[str, Any] | None = None,
-        edge_style: dict[str, Any] | None = None,
+        vertex_style: dict[str, Any] | str | None = None,
+        edge_style: dict[str, Any] | str | None = None,
         vertex: dict[str, Any] | None = None,
         edge: dict[str, Any] | None = None,
         **kwargs: Any,
@@ -359,10 +359,10 @@ class PRMPlanner(PlannerBase):
         Plot PRM path
 
         :param args: positional arguments passed to :meth:`PlannerBase.plot`
-        :param vertex_style: Matplotlib options for the vertices, merged over
-            :data:`VERTEX_STYLE`
-        :param edge_style: Matplotlib options for the edges, merged over
-            :data:`EDGE_STYLE`
+        :param vertex_style: Matplotlib options or a format string for the
+            vertices, merged over :data:`VERTEX_STYLE`
+        :param edge_style: Matplotlib options or a format string, without a
+            marker, for the edges, merged over :data:`EDGE_STYLE`
         :param vertex: deprecated, use ``vertex_style``
         :param edge: deprecated, use ``edge_style``
         :param kwargs: keyword arguments passed to :meth:`PlannerBase.plot`
@@ -378,6 +378,10 @@ class PRMPlanner(PlannerBase):
         .. deprecated:: 1.5.0
             ``vertex`` and ``edge`` are deprecated, use ``vertex_style`` and
             ``edge_style``.
+
+        .. versionchanged:: 1.6.0
+            ``vertex_style`` and ``edge_style`` accept a MATLAB-style format
+            string, such as ``"go"``.
 
         .. seealso:: :meth:`PlannerBase.plot` ``plot``
         """
