@@ -402,6 +402,57 @@ class TestERobot(unittest.TestCase):
             expected = -2.0 * 9.81 * 0.35 * cos(q)
             self.assertAlmostEqual(tau[0], expected, places=9)
 
+    def test_jointdynamics_static_links(self):
+        # jointdynamics returns one (J, B) per joint, in joint order, when the
+        # robot also has static links (a base before the first joint, a
+        # fixed offset between joints), as URDF models do.  It looped over
+        # every link, so on such a robot it indexed past the last joint.
+        #
+        # base (static) -> j1 (Rz) -> mid (static, tx(1)) -> j2 (Rz).  With
+        # gear ratio G, J = Jm + M[j, j] / G**2, M being the inertia matrix.
+        base = Link(ets=ETS(ET.tz(0.1)), m=1, r=[0, 0, 0], name="base")
+        j1 = Link(
+            ets=ETS(ET.Rz()),
+            m=1,
+            r=[0.5, 0, 0],
+            Jm=0.01,
+            B=0.1,
+            Tc=[0.3, -0.3],
+            G=2,
+            parent=base,
+            name="j1",
+        )
+        mid = Link(ets=ETS(ET.tx(1)), m=0.5, r=[0, 0, 0], parent=j1, name="mid")
+        j2 = Link(
+            ets=ETS(ET.Rz()),
+            m=1,
+            r=[0.5, 0, 0],
+            Jm=0.02,
+            B=0.2,
+            Tc=[0.4, -0.5],
+            G=3,
+            parent=mid,
+            name="j2",
+        )
+        robot = ERobot([base, j1, mid, j2], name="static links around joints")
+        self.assertEqual(robot.n, 2)
+
+        q = np.r_[0.3, 0.7]
+        M = robot.inertia(q)
+        joints = [j1, j2]
+
+        tf = robot.jointdynamics(q)
+        self.assertEqual(len(tf), robot.n)
+        for j, link in enumerate(joints):
+            J, B = tf[j][1]
+            self.assertAlmostEqual(J, link.Jm + M[j, j] / link.G**2)
+            self.assertAlmostEqual(B, link.B)
+
+        qd = np.r_[0.5, -0.25]
+        tf = robot.jointdynamics(q, qd)
+        self.assertAlmostEqual(tf[0][1][1], j1.B + j1.Tc[0] / qd[0])
+        self.assertAlmostEqual(tf[1][1][1], j2.B + j2.Tc[1] / qd[1])
+
     def test_payload_end_effector_link(self):
         # The payload belongs on the end-effector link.  When static links
         # follow the last joint, as in URDF models, links[n - 1] is not the
