@@ -720,7 +720,7 @@ class DynamicsMixin:
         :returns: transfer function denominators
         :rtype: list of 2-tuples
 
-        ``tf = jointdynamics(qd, q)`` calculates a vector of n
+        ``tf = jointdynamics(q)`` calculates a vector of n
         continuous-time transfer functions that represent the transfer
         function 1/(Js+B) for each joint based on the dynamic parameters
         of the robot and the configuration q (n). n is the number of robot
@@ -732,8 +732,12 @@ class DynamicsMixin:
 
         """
 
+        # One entry per joint, in joint order. Static links, such as the
+        # fixed links of a URDF model, have no actuator and are skipped.
+        joints = [link for link in self.links if link.isjoint]
+
         tf = []
-        for j, link in enumerate(self.links):
+        for j, link in enumerate(joints):
             # compute inertia for this joint
             zero = np.zeros(self.n)
             qdd = np.zeros(self.n)
@@ -744,10 +748,11 @@ class DynamicsMixin:
             # compute friction
             B = link.B
             if qd is not None:
-                # add linearized Coulomb friction at the operating point
-                if qd > 0:
+                # add linearized Coulomb friction at the operating point,
+                # using this joint's own velocity
+                if qd[j] > 0:
                     B += link.Tc[0] / qd[j]
-                elif qd < 0:
+                elif qd[j] < 0:
                     B += link.Tc[1] / qd[j]
             tf.append(((1,), (J, B)))
 
