@@ -1642,10 +1642,10 @@ class DHRobot(Robot):
 
     def _copy_to_cpp(self) -> None:
         # Compress link data into a 1D array
-        L = np.zeros(24 * self.n)
+        L = np.zeros(25 * self.n)
 
         for i in range(self.n):
-            j = i * 24
+            j = i * 25
             L[j] = self.links[i].alpha
             L[j + 1] = self.links[i].a
             L[j + 2] = self.links[i].theta
@@ -1659,6 +1659,7 @@ class DHRobot(Robot):
             L[j + 20] = self.links[i].G
             L[j + 21] = self.links[i].B
             L[j + 22 : j + 24] = self.links[i].Tc.flatten()
+            L[j + 24] = self.links[i].isflip
 
         if self._frne is not None:
             delete(self._frne)
@@ -1987,7 +1988,7 @@ class DHRobot(Robot):
                 else:
                     # prismatic
                     Tj = link.A(q_k[j]).A
-                    d = q_k[j] + link.offset
+                    d = (-q_k[j] if link.isflip else q_k[j]) + link.offset
 
                 # compute pstar:
                 #   O_{j-1} to O_j in {j}, negative inverse of link xform
@@ -2015,14 +2016,16 @@ class DHRobot(Robot):
                 Rt = Rm[j].T  # transpose!!
                 pstar = pstarm[:, j]
                 r = link.r
+                # a flipped joint moves in the negative direction of its axis
+                zj = -z0 if link.isflip else z0
 
                 # statement order is important here
 
                 if self.mdh:
                     if link.isrevolute:
                         # revolute axis
-                        w_ = Rt @ w + z0 * qd_k[j]
-                        wd_ = Rt @ wd + z0 * qdd_k[j] + _cross(Rt @ w, z0 * qd_k[j])
+                        w_ = Rt @ w + zj * qd_k[j]
+                        wd_ = Rt @ wd + zj * qdd_k[j] + _cross(Rt @ w, zj * qd_k[j])
                         # Rt must distribute over the whole bracket, not just
                         # the first term -- matches ne.c's MODIFIED-DH branch,
                         # which does rot_trans_vect_mult() (= Rt @ ...) on the
@@ -2037,8 +2040,8 @@ class DHRobot(Robot):
                         wd_ = Rt @ wd
                         vd_ = (
                             Rt @ (_cross(wd, pstar) + _cross(w, _cross(w, pstar)) + vd)
-                            + 2 * _cross(Rt @ w, z0 * qd_k[j])
-                            + z0 * qdd_k[j]
+                            + 2 * _cross(Rt @ w, zj * qd_k[j])
+                            + zj * qdd_k[j]
                         )
                     # trailing underscore means new value, update here
                     w = w_
@@ -2047,17 +2050,17 @@ class DHRobot(Robot):
                 else:
                     if link.isrevolute:
                         # revolute axis
-                        wd = Rt @ (wd + z0 * qdd_k[j] + _cross(w, z0 * qd_k[j]))
-                        w = Rt @ (w + z0 * qd_k[j])
+                        wd = Rt @ (wd + zj * qdd_k[j] + _cross(w, zj * qd_k[j]))
+                        w = Rt @ (w + zj * qd_k[j])
                         vd = _cross(wd, pstar) + _cross(w, _cross(w, pstar)) + Rt @ vd
                     else:
                         # prismatic axis
                         w = Rt @ w
                         wd = Rt @ wd
                         vd = (
-                            Rt @ (z0 * qdd_k[j] + vd)
+                            Rt @ (zj * qdd_k[j] + vd)
                             + _cross(wd, pstar)
-                            + 2 * _cross(w, Rt @ z0 * qd_k[j])
+                            + 2 * _cross(w, Rt @ zj * qd_k[j])
                             + _cross(w, _cross(w, pstar))
                         )
 
@@ -2084,6 +2087,7 @@ class DHRobot(Robot):
             for j in range(n - 1, -1, -1):
                 link = self.links[j]
                 r = link.r
+                zj = -z0 if link.isflip else z0  # as in the forward recursion
 
                 #
                 # order of these statements is important, since both
@@ -2134,17 +2138,17 @@ class DHRobot(Robot):
                 if self.mdh:
                     if link.isrevolute:
                         # revolute axis
-                        t = nn @ z0
+                        t = nn @ zj
                     else:
                         # prismatic
-                        t = f @ z0
+                        t = f @ zj
                 else:
                     if link.isrevolute:
                         # revolute axis
-                        t = nn @ (R.T @ z0)
+                        t = nn @ (R.T @ zj)
                     else:
                         # prismatic
-                        t = f @ (R.T @ z0)
+                        t = f @ (R.T @ zj)
 
                 # add joint inertia and friction
                 #  no Coulomb friction if model is symbolic
