@@ -778,6 +778,49 @@ class TestDHRobot(unittest.TestCase):
         nt.assert_array_almost_equal(Tall[6].A, t6, decimal=4)
         nt.assert_array_almost_equal(Tall[7].A, t7, decimal=4)
 
+    def test_fkine_path(self):
+        puma = rp.models.DH.Puma560()
+        T = puma.fkine_path(puma.qn)
+
+        self.assertIsInstance(T, sm.SE3)
+        self.assertEqual(len(T), puma.nlinks + 1)
+        nt.assert_array_almost_equal(T[0].A, puma.base.A)
+        Tall = puma.fkine_all(puma.qn)
+        for i in range(len(T)):
+            nt.assert_array_almost_equal(T[i].A, Tall[i].A)
+        nt.assert_array_almost_equal(T[-1].A, puma.fkine(puma.qn).A)
+
+    def test_fkine_path_base_and_tool(self):
+        base = sm.SE3(1.0, -2.0, 0.5) * sm.SE3.Rz(0.4)
+        tool = sm.SE3(0.1, 0.2, 0.3) * sm.SE3.Rx(0.5)
+        panda = rp.models.DH.Panda()
+        panda.base = base
+        panda.tool = tool
+
+        q = panda.qr
+        T = panda.fkine_path(q)
+        Tall = panda.fkine_all(q)
+
+        self.assertIsInstance(T, sm.SE3)
+        self.assertEqual(len(T), panda.nlinks + 1)
+        nt.assert_array_almost_equal(T[0].A, base.A)
+        for i in range(panda.nlinks):
+            nt.assert_array_almost_equal(T[i].A, Tall[i].A)
+        nt.assert_array_almost_equal(T[-1].A, panda.fkine(q).A)
+        nt.assert_array_almost_equal(T[-1].A, (Tall[-1] * tool).A)
+        nt.assert_array_almost_equal(panda.base.A, base.A)
+        nt.assert_array_almost_equal(panda.tool.A, tool.A)
+
+        # Also works when tool is assigned as a raw 4x4 ndarray
+        panda.tool = tool.A
+        T_nd = panda.fkine_path(q)
+        nt.assert_array_almost_equal(T_nd[-1].A, panda.fkine(q).A)
+
+        # When _tool is explicitly None, the last frame is left unmodified
+        panda._tool = None
+        T_none = panda.fkine_path(q)
+        nt.assert_array_almost_equal(T_none[-1].A, Tall[-1].A)
+
     # def test_gravjac(self):
     #     l0 = rp.RevoluteDH(d=2, B=3, G=2, Tc=[2, -1], alpha=0.4, a=0.2,
     #                      r=[0.1, 0.2, 0.05], m=0.5)
