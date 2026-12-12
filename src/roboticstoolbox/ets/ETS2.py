@@ -159,6 +159,38 @@ class ETS2(BaseETS[ET2]):
             >>> fixed.n, ets.n
             (1, 2)
 
+        .. rubric:: Notes
+
+        If the joints have explicit ``jindex`` values, fixing one leaves a gap:
+        the remaining joints keep their indices, which are no longer
+        ``0, 1, ..., n-1``. The reduced sequence still evaluates, and accepts
+        ``q`` in either of two forms:
+
+        - *compact*, length :attr:`n`, one value per remaining joint in the
+          order they appear
+        - *global*, length ``max(jindices) + 1`` or more, addressed by
+          ``jindex``; the entry for the fixed joint is ignored
+
+        A ``q`` long enough to be global is always treated as global, even if
+        you meant it as compact. The inverse kinematics methods return the
+        compact form.
+
+        A ``Robot2`` needs joint indices ``0`` to ``n-1``,
+        so it rejects a sequence with a gap. Renumber the joints first:
+
+        .. runblock:: pycon
+
+            >>> from roboticstoolbox import ET2, Robot2
+            >>> ets = (ET2.R(jindex=0) * ET2.tx(1) * ET2.R(jindex=1) * ET2.tx(1)
+            ...        * ET2.R(jindex=2) * ET2.tx(1))
+            >>> fixed = ets.fixjoint(1, 0.3)
+            >>> fixed.jindices
+            >>> fixed.fkine([0.1, 0.2]).t      # compact
+            >>> fixed.fkine([0.1, 0, 0.2]).t   # global, q[1] is ignored
+            >>> for k, joint in enumerate(fixed.joints()):
+            ...     joint.jindex = k
+            >>> Robot2(fixed).n
+
         .. versionadded:: 1.5.0
         """
         # bool subclasses int, but must not select joint 0 or 1.
