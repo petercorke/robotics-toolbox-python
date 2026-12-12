@@ -932,7 +932,8 @@ def jtraj(
     acceleration data.
 
     .. note:: The time vector, if given, scales the velocity and acceleration outputs
-        assuming that the time vector starts at zero and increases linearly.
+        assuming that it is uniformly spaced; the motion starts at ``t[0]`` and
+        ends at ``t[-1]``.
 
     .. rubric:: References
 
@@ -946,10 +947,10 @@ def jtraj(
         ts = np.linspace(0, 1, t)  # normalized time from 0 -> 1
         tv = ts * t
     else:
-        tarray = np.asarray(t, dtype=float)
-        tv = tarray.flatten()
-        tscal = float(np.max(tarray))
-        ts = tv / tscal
+        tv = np.asarray(t, dtype=float).flatten()
+        # normalize the elapsed time, as quintic does, so q0 is at tv[0]
+        tscal = float(tv[-1] - tv[0])
+        ts = (tv - tv[0]) / tscal
 
     q0_ = getvector(q0)
     qf_ = getvector(qf)
