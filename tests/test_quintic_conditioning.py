@@ -156,6 +156,30 @@ def test_quintic_multi_axis_matches_jtraj(duration: float) -> None:
     nt.assert_allclose(actual.qdd * duration**2, expected.qdd * duration**2, atol=1e-9)
 
 
+@pytest.mark.parametrize("start", [5.0, -3.0])
+def test_jtraj_honours_time_origin(start: float) -> None:
+    # minimum-jerk profile in elapsed time, the motion starts at t[0]
+    duration = 2.0
+    times = start + SAMPLES * duration
+    initial = np.array([1, -2, 3])
+    final = np.array([2, 4, 3])
+    actual = jtraj(initial, final, times)
+
+    polynomial = Polynomial([0, 0, 0, 10, -15, 6])
+    for order, values in enumerate((actual.q, actual.qd, actual.qdd)):
+        reference = np.outer(polynomial.deriv(order)(SAMPLES), final - initial)
+        if order == 0:
+            reference += initial
+        nt.assert_allclose(values * duration**order, reference, atol=1e-9)
+    nt.assert_allclose(actual.t, times)
+    nt.assert_allclose(actual.q, mtraj(quintic, initial, final, times).q, atol=1e-9)
+
+
+def test_jtraj_needs_two_time_samples() -> None:
+    with pytest.raises(ValueError, match="at least two"):
+        jtraj([0.0], [1.0], [5.0])
+
+
 def test_quintic_needs_two_samples() -> None:
     with pytest.raises(ValueError, match="at least two"):
         quintic(1, 2, 1)
