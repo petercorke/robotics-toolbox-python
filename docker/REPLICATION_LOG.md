@@ -137,7 +137,7 @@ needed.
   mostly survived; the only break in `icra2021.py` is the `label=` keyword of `SE3.plot`/`trplot`.
 - **Swift not exercised.** The Swift web visualiser (last block of `icra2021.py`, Sec. V-C) needs a
   browser. Matplotlib plots (`T.plot`, `puma.plot`, `xplot`, `panda.plot`) are rendered with Agg and
-  saved to `/tmp/rtb_demo` inside the container.
+  saved to a temporary directory inside the container (or to `$RTB_DEMO_OUT` if set).
 - **Cartesian trajectory IK.** `ikine_LM` on the paper's 200-pose `ctraj` returns the (200,6) array
   shown in the paper, but only 186/200 poses converge. With identity orientation the tool points
   straight up, which is hard for the Puma. The paper only shows the shape.

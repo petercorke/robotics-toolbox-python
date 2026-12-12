@@ -29,4 +29,8 @@ RUN pip install ./rtb-data \
     && pip install ".[collision,qp,ik]" pytest pytest-timeout pyyaml \
     && cd / && python -c "import roboticstoolbox._fknm_c, roboticstoolbox._frne_c; print('compiled extensions OK')"
 
+# Run as an unprivileged user (the toolbox is installed system-wide above).
+RUN useradd --create-home --uid 1000 rtb
+USER rtb
+
 CMD ["bash", "/rtb/docker/run_demo.sh"]

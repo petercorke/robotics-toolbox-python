@@ -10,13 +10,13 @@
    paper's performance claims: fkine/jacob0 in ~1 us, numerical IK in ~10s of us).
 Prints "[demo] CHECK ..." lines and a final "[demo] SUMMARY" line.
 """
-import os, sys, time, re, io, contextlib
+import os, sys, time, ast, runpy, tempfile
 import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-OUT = "/tmp/rtb_demo"
+OUT = os.environ.get("RTB_DEMO_OUT") or tempfile.mkdtemp(prefix="rtb_demo_")
 os.makedirs(OUT, exist_ok=True)
 results = []
 
@@ -32,25 +32,31 @@ src = open(src_path).read()
 cut = src.index("backend = Swift()")
 src = src[:cut]
 src = src.replace("from swift import Swift\n", "")  # browser visualiser, not used
-ns = {"__name__": "__icra2021__"}
-import ast
+# Run the paper script as a module, with each top-level statement wrapped in
+# try/except so that one statement broken by API drift does not stop the rest.
 tree = ast.parse(src, src_path)
-t0 = time.time()
-nstmt, failed = 0, []
+failed = []
+
+
+def _osrr_fail(lineno, seg, e):
+    failed.append((lineno, seg, repr(e)))
+    print(f"[demo]   icra2021.py line {lineno}: {seg!r} -> {e!r}", flush=True)
+
+
+body = []
 for node in tree.body:
-    mod = ast.Module(body=[node], type_ignores=[])
     seg = ast.get_source_segment(src, node).splitlines()[0]
-    nstmt += 1
-    buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(buf):
-            exec(compile(mod, src_path, "exec"), ns)
-    except Exception as e:  # noqa
-        failed.append((node.lineno, seg, repr(e)))
-        print(f"[demo]   icra2021.py line {node.lineno}: {seg!r} -> {e!r}")
-    out = buf.getvalue()
-    if out.strip():
-        print(out[:1200])
+    handler = ast.parse(
+        f"try:\n    pass\nexcept Exception as _osrr_e:\n"
+        f"    _osrr_fail({node.lineno}, {seg!r}, _osrr_e)\n").body[0]
+    handler.body = [node]
+    body.append(handler)
+nstmt = len(body)
+wrapped = ast.unparse(ast.fix_missing_locations(ast.Module(body=body, type_ignores=[])))
+with tempfile.NamedTemporaryFile("w", suffix="_icra2021.py", dir=OUT, delete=False) as f:
+    f.write(wrapped)
+t0 = time.time()
+runpy.run_path(f.name, init_globals={"_osrr_fail": _osrr_fail}, run_name="__icra2021__")
 print(f"[demo] icra2021.py: {nstmt - len(failed)}/{nstmt} top-level statements ran "
       f"({time.time()-t0:.1f} s); failures: {[f[0] for f in failed]}")
 # Statements known to fail because of API drift since 2021 (documented in the log);
