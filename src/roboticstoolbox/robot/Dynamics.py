@@ -715,7 +715,7 @@ class DynamicsMixin:
         )
 
     def jointdynamics(self: RobotProto, q: Any, qd: Any = None) -> Any:
-        """
+        r"""
         Transfer function of joint actuator
 
         :param q: Joint coordinates
@@ -727,13 +727,21 @@ class DynamicsMixin:
 
         ``tf = jointdynamics(q)`` calculates a vector of n
         continuous-time transfer functions that represent the transfer
-        function 1/(Js+B) for each joint based on the dynamic parameters
-        of the robot and the configuration q (n). n is the number of robot
-        joints.  The result is a list of tuples (J, B) for each joint.
+        function 1/(Js+B) for each joint **motor** based on the dynamic
+        parameters of the robot and the configuration q (n). n is the number of
+        robot joints.  The result is a list of tuples (J, B) for each joint,
+        referred to the motor side of the gearbox.
 
         ``tf = jointdynamics(q, qd)`` as above but include the linearized
         effects of Coulomb friction when operating at joint velocity QD
-        (1xN).
+        (1xN).  The Coulomb friction acts against the motor velocity,
+        :math:`|G| \dot{q}`, so it adds :math:`T_c / (|G| \dot{q})` to B.
+
+        .. versionchanged:: 1.5.1
+            The linearized Coulomb friction is divided by the gear ratio
+            :math:`|G|` as well as by the joint velocity, since ``Tc`` is a
+            motor friction.  It was too large by a factor of :math:`|G|`, which
+            is 53 to 108 for the Puma560.  Nothing changes for :math:`G=1`.
 
         """
 
@@ -755,10 +763,12 @@ class DynamicsMixin:
             if qd is not None:
                 # add linearized Coulomb friction at the operating point,
                 # using this joint's own velocity
+                # Tc is a motor friction, which acts against the motor velocity
+                # abs(G) * qd[j].  The sign of G is irrelevant, as in Link.friction
                 if qd[j] > 0:
-                    B += link.Tc[0] / qd[j]
+                    B += link.Tc[0] / (abs(link.G) * qd[j])
                 elif qd[j] < 0:
-                    B += link.Tc[1] / qd[j]
+                    B += link.Tc[1] / (abs(link.G) * qd[j])
             tf.append(((1,), (J, B)))
 
         return tf
