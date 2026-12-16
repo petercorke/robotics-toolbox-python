@@ -524,8 +524,9 @@ class TestDHRobot(unittest.TestCase):
 
     def test_jointdynamics_coulomb(self):
         # With qd given, each joint's B gains the Coulomb friction linearized
-        # at that joint's own velocity: Tc[0]/qd[j] if moving forward,
-        # Tc[1]/qd[j] if moving backward, nothing if stopped.
+        # at that joint's own velocity: Tc[0]/(|G| qd[j]) if moving forward,
+        # Tc[1]/(|G| qd[j]) if moving backward, nothing if stopped.  Tc is a
+        # motor friction, which acts against the motor velocity |G| qd[j].
         puma = rp.models.DH.Puma560()
         qd = np.array([0.5, -0.5, 0, 0.2, -0.2, 0.1])
         jd0 = puma.jointdynamics(puma.qn)
@@ -535,9 +536,9 @@ class TestDHRobot(unittest.TestCase):
             J, B = jd[j][1]
             self.assertAlmostEqual(J, J0)
             if qd[j] > 0:
-                expected = B0 + link.Tc[0] / qd[j]
+                expected = B0 + link.Tc[0] / (abs(link.G) * qd[j])
             elif qd[j] < 0:
-                expected = B0 + link.Tc[1] / qd[j]
+                expected = B0 + link.Tc[1] / (abs(link.G) * qd[j])
             else:
                 expected = B0
             self.assertAlmostEqual(B, expected)
@@ -552,8 +553,9 @@ class TestDHRobot(unittest.TestCase):
 
         tf = robot.jointdynamics(q, [2.0, -4.0])
         self.assertEqual(len(tf), 2)
-        self.assertAlmostEqual(tf[0][1][1], 0.1 + 0.3 / 2.0)
-        self.assertAlmostEqual(tf[1][1][1], 0.2 + (-0.6) / (-4.0))
+        # Tc acts against the motor velocity |G| qd, and the sign of G is irrelevant
+        self.assertAlmostEqual(tf[0][1][1], 0.1 + 0.3 / (2 * 2.0))
+        self.assertAlmostEqual(tf[1][1][1], 0.2 + (-0.6) / (3 * -4.0))
 
         # inertia doesn't depend on the velocity, and uses |G|
         M = robot.inertia(q)
