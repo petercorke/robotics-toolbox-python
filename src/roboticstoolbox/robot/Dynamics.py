@@ -161,8 +161,11 @@ class DynamicsMixin:
         qd = np.array(getvector(qd, self.n))
         tau = np.zeros(self.n)
 
-        for i in range(self.n):
-            tau[i] = self.links[i].friction(qd[i])
+        # One entry per joint, in joint order. Static links, such as the
+        # fixed links of a URDF model, have no joint friction and are skipped.
+        joints = [link for link in self.links if link.isjoint]
+        for i, link in enumerate(joints):
+            tau[i] = link.friction(qd[i])
 
         return tau
 
