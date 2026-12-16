@@ -425,6 +425,23 @@ class TestBaseRobot(unittest.TestCase):
         with self.assertRaises(ValueError):
             puma.manipulability(method="notamethod")  # type: ignore
 
+    def test_manipulability_start_end(self):
+        # start and end select a sub-chain, they used to be swapped so any
+        # start= other than the base gave a manipulability of zero
+        panda = rtb.models.Panda()
+        q = panda.qr
+
+        w = panda.manipulability(q)
+        self.assertGreater(w, 0)
+        nt.assert_almost_equal(panda.manipulability(q, start=panda.links[1]), w)
+
+        # a sub-chain is the same as the Jacobian of that sub-chain
+        J = panda.jacob0(q, end=panda.links[4])
+        nt.assert_almost_equal(
+            panda.manipulability(q, end=panda.links[4]),
+            np.sqrt(abs(np.linalg.det(J @ J.T))),
+        )
+
     def test_tool(self):
         panda = rtb.models.Panda()
 
