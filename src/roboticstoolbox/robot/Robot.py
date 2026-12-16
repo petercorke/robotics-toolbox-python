@@ -2107,7 +2107,10 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
                     I_int = I_int + SpatialInertia(m=link.m, r=link.r, I=link.I)
 
                 if link.v is not None:
-                    s.append(link.v.s)  # type: ignore[attr-defined]  # ET, not ET2
+                    # a flipped joint moves in the negative direction of
+                    # its axis, as in fkine and the Jacobians (#1011)
+                    sj = link.v.s  # type: ignore[attr-defined]  # ET, not ET2
+                    s.append(-sj if link.v.isflip else sj)
                     past_joint = True
 
             I[i] = I_int
