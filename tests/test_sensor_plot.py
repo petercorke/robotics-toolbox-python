@@ -110,3 +110,28 @@ def test_sensor_without_limits_draws_beam_only() -> None:
         assert sensor._plot_poly is None
     finally:
         plt.close("all")
+
+
+def test_sensor_styles_accept_format_strings() -> None:
+    robot = Bicycle(x0=[0.0, 0.0, 0.0])
+    landmarks = LandmarkMap(np.array([[2.0], [0.0]]))
+    sensor = RangeBearingSensor(
+        robot,
+        landmarks,
+        range=(0.5, 3.0),
+        angle=np.pi / 4,
+        plot=True,
+        line_style="g--",
+        poly_style="b",
+    )
+    try:
+        sensor.reading()
+        line, poly = sensor._plot_line, sensor._plot_poly
+        assert line.get_color() == "g"
+        assert line.get_linestyle() == "--"
+        # the color of the string replaces the default red face and no edge,
+        # the default transparency is kept
+        nt.assert_allclose(poly.get_facecolor(), matplotlib.colors.to_rgba("b", 0.1))
+        nt.assert_allclose(poly.get_edgecolor(), matplotlib.colors.to_rgba("b", 0.1))
+    finally:
+        plt.close("all")

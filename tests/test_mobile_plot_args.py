@@ -120,6 +120,36 @@ class TestPlannerPlot(PlannerPlotTestCase):
         self.assertEqual(len(lines_with(self.ax, marker="o")), 0)
         self.assertEqual(len(lines_with(self.ax, marker="*")), 0)
 
+    def test_start_and_goal_format_strings(self):
+        self.plot(start_style="bs", goal_style="go")
+        (start,) = lines_with(self.ax, marker="s")
+        (goal,) = lines_with(self.ax, marker="o")
+        # the color of the string is the color of the whole marker, not only of
+        # the line, so it replaces the default yellow face and black edge
+        self.assertEqual(start.get_markerfacecolor(), "b")
+        self.assertEqual(goal.get_markerfacecolor(), "g")
+        self.assertEqual(goal.get_markeredgecolor(), "g")
+        # what the string does not set keeps its default
+        self.assertEqual(start.get_markersize(), 10)
+        self.assertEqual(goal.get_markersize(), 16)
+        self.assertEqual(len(lines_with(self.ax, marker="*")), 0)
+
+    def test_path_style_format_string(self):
+        self.plot(path_style="r--")
+        (line,) = lines_with(self.ax, color="r", linestyle="--")
+        self.assertEqual(len(line.get_xdata()), len(self.path))
+        # and it replaces the default layers
+        self.assertEqual(len(lines_with(self.ax, color="black")), 0)
+
+    def test_path_style_layers_can_be_format_strings(self):
+        self.plot(path_style=("k-", dict(color="c", linewidth=1)))
+        self.assertEqual(len(lines_with(self.ax, color="k", linestyle="-")), 1)
+        self.assertEqual(len(lines_with(self.ax, color="c", linewidth=1)), 1)
+
+    def test_invalid_format_string(self):
+        with self.assertRaises(ValueError):
+            self.plot(goal_style="gq")
+
     def test_path_marker_is_a_deprecated_alias(self):
         # ``path_marker`` was in the signature, and the book's figure scripts pass
         # it, but it was never read: the path was drawn from ``line``.  It is now
@@ -157,6 +187,21 @@ class TestPRMPlot(unittest.TestCase):
         self.assertEqual({p.get_linewidth() for p in self.ax.patches}, {2})
         for p in self.ax.patches:
             nt.assert_allclose(p.get_edgecolor()[:3], (0, 0, 0))
+
+    def test_format_strings(self):
+        self.plot(vertex_style="rs", edge_style="g--")
+        self.assertEqual({line.get_marker() for line in self.ax.lines}, {"s"})
+        self.assertEqual({line.get_color() for line in self.ax.lines}, {"r"})
+        # the default marker size is kept
+        self.assertEqual({line.get_markersize() for line in self.ax.lines}, {4})
+        for p in self.ax.patches:
+            nt.assert_allclose(p.get_edgecolor(), matplotlib.colors.to_rgba("g"))
+            self.assertEqual(p.get_linestyle(), "--")
+
+    def test_edge_format_string_without_marker(self):
+        # an edge is a patch, which cannot draw a marker
+        with self.assertRaises(ValueError):
+            self.plot(edge_style="go")
 
     def test_style_dicts_are_not_modified(self):
         vertex = {"ms": 9}
@@ -228,6 +273,24 @@ class TestEKFPlot(unittest.TestCase):
         for i, call in enumerate(plot_ellipse.call_args_list):
             expected = P[3 + 2 * i : 5 + 2 * i, 3 + 2 * i : 5 + 2 * i]
             nt.assert_allclose(call.args[0], expected)
+
+    def test_plot_map_format_strings(self):
+        self.ekf.plot_map(marker_style="bo", ellipse_style="g--")
+        (marker,) = lines_with(self.ax, marker="o")
+        self.assertEqual(marker.get_color(), "b")
+        self.assertEqual(marker.get_markerfacecolor(), "b")
+        # a format string is merged over the default marker, unlike a dict
+        self.assertEqual(marker.get_markersize(), 10)
+        ellipses = lines_with(self.ax, color="g", linestyle="--")
+        self.assertEqual(len(ellipses), len(self.ekf.landmarks))
+
+    def test_plot_map_color_only_keeps_the_default_marker(self):
+        # a blue +, not a blue line joining the landmarks
+        self.ekf.plot_map(marker_style="b")
+        (line,) = self.ax.lines
+        self.assertEqual(line.get_marker(), "+")
+        self.assertEqual(line.get_color(), "b")
+        self.assertEqual(line.get_linewidth(), 0)
 
     def test_plot_ellipse_forwards_keywords(self):
         self.ekf.plot_ellipse(N=3, color="m", linewidth=2)
