@@ -269,6 +269,18 @@ class TestPlotStyles(unittest.TestCase):
         self.assertEqual(self.passed()["edge_opt"]["linewidth"], 2)
         self.assertEqual(self.passed()["edge_opt"]["color"], "r")
 
+    def test_format_strings(self):
+        self.pg.plot(vertex_style="ro", edge_style="k:")
+        vertex = self.passed()["vertex_opt"]
+        self.assertEqual(vertex["color"], "r")
+        self.assertEqual(vertex["marker"], "o")
+        self.assertEqual(vertex["markersize"], 8)
+        # the color of the string replaces the default blue marker face
+        self.assertNotIn("markerfacecolor", vertex)
+        self.assertEqual(
+            self.passed()["edge_opt"], {"linewidth": 1, "color": "k", "linestyle": ":"}
+        )
+
     def test_style_dicts_are_not_modified(self):
         style = {"markersize": 3}
         self.pg.plot(vertex_style=style)
