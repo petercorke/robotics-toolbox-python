@@ -163,9 +163,7 @@ class Point2Tr(FunctionBlock):
 
         self.inport_names(("t",))
         self.outport_names(("pose",))
-        if T is None:
-            T = SE3()
-        self._pose = T
+        self.T = T
         self.add_param("T", coerce=False)
 
     @property
@@ -174,7 +172,11 @@ class Point2Tr(FunctionBlock):
         return self._pose
 
     @T.setter
-    def T(self, value: SE3) -> None:
+    def T(self, value: SE3 | None) -> None:
+        if value is None:
+            value = SE3()  # the identity
+        elif not isinstance(value, SE3) or len(value) != 1:
+            raise TypeError(f"T must be a single SE3 or None, not {value!r}")
         self._pose = value
 
     def output(self, t: Any, inports: Any, x: Any) -> Any:
