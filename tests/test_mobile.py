@@ -337,6 +337,19 @@ class DriversTest(unittest.TestCase):
         self.assertEqual(GOAL_STYLE["marker"], "D")
         self.assertEqual(PATH_STYLE["linewidth"], 3)
 
+    def test_style_format_strings(self):
+        from roboticstoolbox.mobile.drivers import GOAL_STYLE, PATH_STYLE
+
+        rp = rtb.RandomPath(workspace=10, goal_style="bs")
+        self.assertEqual(rp._goal_style["marker"], "s")
+        self.assertEqual(rp._goal_style["color"], "b")
+        self.assertEqual(rp._goal_style["markersize"], GOAL_STYLE["markersize"])
+
+        pp = rtb.PurePursuit([[0, 10], [0, 10]], path_style="b--")
+        self.assertEqual(pp._path_style["color"], "b")
+        self.assertEqual(pp._path_style["linestyle"], "--")
+        self.assertEqual(pp._path_style["linewidth"], PATH_STYLE["linewidth"])
+
     def test_goalmarkerstyle_deprecated(self):
         with self.assertWarns(DeprecationWarning):
             rp = rtb.RandomPath(workspace=10, goalmarkerstyle=dict(marker="s"))
@@ -841,6 +854,23 @@ class TestRandomPathWorkspace(unittest.TestCase):
     def test_workspace_given(self):
         driver = rtb.RandomPath(workspace=10)
         self.assertIsNotNone(driver)
+
+
+@pytest.mark.parametrize("seed", [0, 2, 7])
+@pytest.mark.parametrize("previous_duration", [0.1, 1.0])
+def test_random_path_restarted_run_matches_fresh_vehicle(
+    seed: int, previous_duration: float
+) -> None:
+    def vehicle() -> rtb.Bicycle:
+        return rtb.Bicycle(control=rtb.RandomPath(workspace=10, seed=seed), dt=0.1)
+
+    expected = vehicle().run(5, animate=False)
+    reused = vehicle()
+    reused.run(previous_duration, animate=False)
+
+    # Both the initial pose and the seeded waypoint sequence restart on run().
+    nt.assert_array_equal(reused.run(5, animate=False), expected)
+    nt.assert_array_equal(reused.run(5, animate=False), expected)
 
 
 if __name__ == "__main__":  # pragma nocover
