@@ -57,7 +57,7 @@ Where a script needs an optional extra it is listed in the table:
 | Script | What it shows | Extras |
 |---|---|---|
 | `holistic_mm_omni.py` | Holistic mobile manipulation with an omnidirectional base (FrankieOmni) | swift, qp |
-| `holistic_mm_non_holonomic.py` | The same with a non-holonomic base. Currently broken: `rtb.models.Frankie()` no longer includes a mobile base | swift, qp |
+| `holistic_mm_non_holonomic.py` | The same with a non-holonomic base (Frankie) | swift, qp |
 
 ## Branched robots
 
