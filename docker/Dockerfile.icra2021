@@ -3,19 +3,18 @@
 # and runs the paper's example script (examples/icra2021.py, minus the Swift
 # browser visualiser) plus fkine/jacobian/IK timing and a pytest subset.
 #
-# Build:
-#   docker build --progress=plain -t osrr/petercorke__robotics-toolbox-python:demo .
+# Build from the repository root (the build context is the whole repository;
+# at most 3 parallel compile jobs):
+#   docker build -f docker/Dockerfile.icra2021 -t rtb-icra2021 .
 # Run demo (CPU only; prints "[demo] RESULT: PASS|FAIL"):
-#   docker run --rm --name osrr_rtb -e NVIDIA_VISIBLE_DEVICES=void \
-#       osrr/petercorke__robotics-toolbox-python:demo
+#   docker run --rm rtb-icra2021
 # Run the full unit-test suite instead:
-#   docker run --rm -e NVIDIA_VISIBLE_DEVICES=void \
-#       osrr/petercorke__robotics-toolbox-python:demo \
+#   docker run --rm rtb-icra2021 \
 #       pytest -q tests --ignore=tests/test_blocks.py -p no:cacheprovider
 FROM python:3.12-slim-bookworm
 
 ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 MPLBACKEND=Agg \
-    PYTHONDONTWRITEBYTECODE=1
+    PYTHONDONTWRITEBYTECODE=1 MAKEFLAGS=-j3 CMAKE_BUILD_PARALLEL_LEVEL=3
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake git \
     && rm -rf /var/lib/apt/lists/*

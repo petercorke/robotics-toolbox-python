@@ -8,7 +8,7 @@ paper: Not your grandmother’s toolbox – the Robotics Toolbox reinvented for 
 languages: Python, C/C++ (nanobind extensions), Jupyter Notebook
 ros: none
 upstream_docker: none
-replication_files: Dockerfile, docker/run_demo.sh, docker/icra2021_demo.py
+replication_files: Dockerfile (docker/Dockerfile.icra2021 in this branch), docker/run_demo.sh, docker/icra2021_demo.py
 base_image: python:3.12-slim-bookworm
 gpu_required: "no"
 data: bundled (rtb-data package in the repo, robot meshes/URDFs)
@@ -127,6 +127,9 @@ docker run --rm --name osrr_rtb osrr/petercorke__robotics-toolbox-python:demo
 docker run --rm osrr/petercorke__robotics-toolbox-python:demo \
     pytest -q -p no:cacheprovider /rtb/tests --ignore=/rtb/tests/test_blocks.py --continue-on-collection-errors
 ```
+
+In this branch the Dockerfile is `docker/Dockerfile.icra2021`; from the repository root, build it with
+`docker build -f docker/Dockerfile.icra2021 -t rtb-icra2021 .` (see `docker/README.md`).
 
 On a host whose default Docker runtime is nvidia, add `-e NVIDIA_VISIBLE_DEVICES=void`. No GPU is
 needed.

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Headless demo: paper example script + numerical checks + timing, then a pytest subset
 # (three tests that take 1-5 min each on this CPU are deselected; run the full suite
-# with the command in the Dockerfile header).
+# with the command in the header of docker/Dockerfile.icra2021).
 cd /tmp
 python /rtb/docker/icra2021_demo.py /rtb/examples/icra2021.py; d=$?
 echo "[demo] running pytest subset (kinematics, IK, dynamics, models, trajectories, collision)"
