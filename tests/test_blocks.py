@@ -209,13 +209,18 @@ class RobotBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(drawn, robot.fkine(qf).t, decimal=3)
         self.assertFalse(np.allclose(drawn, robot.fkine(q0).t))
 
-    @unittest.skip("cant test bdsim plot blocks")
-    def test_armplot(self):
-
+    def test_armplot_updates_pose_without_graphics(self) -> None:
         robot = rtb.models.ETS.Panda()
         q = robot.configs["qr"]
-
         block = ArmPlot(robot)
+        state = State()
+        state.options.graphics = False
+        block.start(state)
+        self.assertIsNone(block.env)
+
+        # bdsim's notebook backend calls _set_pose even without a plot.
+        block._set_pose(q)
+        nt.assert_array_equal(robot.q, q)
 
 
 class SpatialBlockTest(unittest.TestCase):
