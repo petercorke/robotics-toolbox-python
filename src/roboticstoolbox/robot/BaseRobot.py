@@ -500,7 +500,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         unicode = rtb_get_param("unicode")
         border = "thin" if unicode else "ascii"
 
-        s = f"{self._class_label()}: {self.name}"
+        s = self._title()
         if self.manufacturer is not None and len(self.manufacturer) > 0:
             s += f" (by {self.manufacturer})"
         s += f", {self.n} joints ({self.structure})"
@@ -615,6 +615,21 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         if cls.__module__.startswith(_FRAMEWORK_MODULES):
             return cls.__name__
         return f"{cls.__mro__[1].__name__}.{cls.__name__}"
+
+    def _title(self) -> str:
+        """
+        The start of the first line of the robot's display
+
+        The class label, then ``: name`` if the robot has a name, so an unnamed robot
+        is ``Robot`` and not ``Robot: ``.  The name is deliberately left empty, and
+        not given a placeholder, because ``name or other.name`` is how an unnamed
+        robot takes the name of a robot that it is built from.
+
+        .. versionchanged:: 1.5.1
+            An unnamed robot no longer shows an empty name, as in ``DHRobot: , 1 joints``.
+        """
+        label = self._class_label()
+        return f"{label}: {self.name}" if self.name else label
 
     # --------------------------------------------------------------------- #
     # --------- Properties ------------------------------------------------ #
