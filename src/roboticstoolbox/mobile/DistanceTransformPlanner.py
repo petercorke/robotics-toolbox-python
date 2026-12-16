@@ -11,9 +11,10 @@ import warnings
 from typing import Any
 
 import matplotlib.pyplot as plt
-from roboticstoolbox.tools.plot import apply_block
+from roboticstoolbox.tools.plot import _merge_style, apply_block
 import numpy as np
 from matplotlib import colormaps
+from matplotlib.lines import Line2D
 from spatialmath import base
 from spatialmath.base.types import ArrayLike2
 
@@ -375,7 +376,7 @@ class DistanceTransformPlanner(PlannerBase):
     def plot_3d(
         self,
         path: NDArray | None = None,
-        path_style: dict[str, Any] | None = None,
+        path_style: dict[str, Any] | str | None = None,
         block: bool | None = True,
         *,
         ls: dict[str, Any] | None = None,
@@ -385,8 +386,8 @@ class DistanceTransformPlanner(PlannerBase):
 
         :param path: robot path, one point per row, defaults to None
         :type path: ndarray(N,2)
-        :param path_style: dictionary of Matplotlib line options for the path,
-            defaults to None
+        :param path_style: dictionary of Matplotlib line options, or a format
+            string such as ``"r--"``, for the path, defaults to None
         :param block: ``None`` leaves showing the figure to the environment (no
             ``plt.show`` call), ``False`` shows it and returns at once, ``True`` shows
             it and waits until it is closed; ignored by notebook backends,
@@ -401,6 +402,9 @@ class DistanceTransformPlanner(PlannerBase):
 
         .. deprecated:: 1.5.0
             ``ls`` is deprecated, use ``path_style``.
+
+        .. versionchanged:: 1.6.0
+            ``path_style`` accepts a MATLAB-style format string, such as ``"r--"``.
 
         .. warning:: The visualization is poor because of Matplotlib's poor hidden
             line/surface handling.
@@ -437,7 +441,8 @@ class DistanceTransformPlanner(PlannerBase):
             # k = sub2ind(np.shape(self._distancemap), p[:, 1], p[:, 0])
             cells = np.array([self.occgrid.w2g(p) for p in path])
             height = distance[cells[:, 1], cells[:, 0]]
-            ax.plot(path[:, 0], path[:, 1], height, **(path_style or {}))
+            style = _merge_style({}, path_style, Line2D)
+            ax.plot(path[:, 0], path[:, 1], height, **style)
 
         plt.xlabel("x")
         plt.ylabel("y")
