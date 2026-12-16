@@ -831,7 +831,8 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         """
         Robot has dynamic parameters
 
-        :returns: True if at least one link has a non-zero mass or motor inertia
+        :returns: True if at least one link has a non-zero mass, inertia or motor
+            inertia
 
         These are the parameters that the inertial dynamics need.  It is false for
         a model of the kinematics only, such as the default ``rtb.models.Panda``,
@@ -841,8 +842,11 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         link and not all, since the first link of the DH Puma560 has a mass of
         zero.
 
-        The answer is cached, and recomputed only when the mass or motor inertia
-        of a link has been changed, so it costs nothing to ask.
+        The answer is cached, and recomputed only when the mass, inertia or motor
+        inertia of a link has been changed, so it costs nothing to ask.  Friction
+        alone does not count, since without inertia the joint acceleration is not
+        defined.  A link has none of these if it is made without the ``m``, ``I``
+        and ``Jm`` arguments, which all default to zero.
 
         .. versionchanged:: 1.5.0
             This was true if any dynamic parameter had been assigned, even to
@@ -850,6 +854,10 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             A robot made from DH links with no masses reported True.  The
             dynamics methods now raise ``ValueError`` if it is False, where they
             returned zeros or raised ``LinAlgError``.
+
+        .. versionchanged:: 1.5.1
+            A non-zero link inertia ``I`` counts, as well as the mass and the
+            motor inertia, so a model that has only link inertias now reports True.
 
         .. warning:: **Behaviour change.**  Scripts that call the dynamics
             methods on a kinematics-only model, and accept the zeros, now get a
@@ -868,7 +876,8 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         version = _dyn_version()
         cache = self._dyn_cache
         if cache is None or cache[0] != version:
-            # the mass or motor inertia of some link has changed since the last time
+            # the mass, inertia or motor inertia of some link has changed since the
+            # last time
             cache = (version, any(link.hasdynamics for link in self.links))
             self._dyn_cache = cache
         return cache[1]
