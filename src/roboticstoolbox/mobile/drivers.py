@@ -52,7 +52,7 @@ class VehicleDriverBase(ABC):
         workspace: WorkspaceLike | None = None,
         speed: float = 1,
         headinggain: float = 0.3,
-        goal_style: dict[str, Any] | None = None,
+        goal_style: dict[str, Any] | str | None = None,
         verbose: bool = False,
         goalmarkerstyle: dict[str, Any] | None = None,
     ) -> None:
@@ -65,14 +65,17 @@ class VehicleDriverBase(ABC):
         :param speed: forward speed, defaults to 1
         :param headinggain: gain of the proportional controller that steers the
             vehicle towards the current goal, defaults to 0.3
-        :param goal_style: Matplotlib line style of the marker used to display
-            the current goal, merged over the default :data:`GOAL_STYLE` (a red
-            diamond)
+        :param goal_style: Matplotlib line style, or a format string such as
+            ``"bs"``, of the marker used to display the current goal, merged
+            over the default :data:`GOAL_STYLE` (a red diamond)
         :param verbose: display debug information, defaults to False
         :param goalmarkerstyle: deprecated, use ``goal_style``
 
         .. deprecated:: 1.5.0
             ``goalmarkerstyle`` is deprecated, use ``goal_style`` instead.
+
+        .. versionchanged:: 1.6.0
+            ``goal_style`` accepts a MATLAB-style format string, such as ``"go"``.
 
         The workspace of the robot is a rectangular region defined by ``workspace``
         that is specified by (see :func:`~spatialmath.base.graphics.plotvol2`):
@@ -341,6 +344,7 @@ class RandomPath(VehicleDriverBase):
             self._random = np.random.default_rng(self._seed)
 
         self._goal = None
+        self._d_prev = np.inf
         self._init_goal_marker(ax, label="random waypoint")
 
     def demand(self) -> R2:
@@ -407,7 +411,7 @@ class PurePursuit(VehicleDriverBase):
         self,
         path: Points2,
         lookahead: float = 1,
-        path_style: dict[str, Any] | None = None,
+        path_style: dict[str, Any] | str | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -416,9 +420,9 @@ class PurePursuit(VehicleDriverBase):
         :param path: path as a set of waypoints, one column per point
         :type path: ndarray(2,n)
         :param lookahead: lookahead distance, defaults to 1
-        :param path_style: Matplotlib line style used to display the path,
-            merged over the default :data:`PATH_STYLE` (a wide, translucent red
-            line)
+        :param path_style: Matplotlib line style, or a format string such as
+            ``"b--"``, used to display the path, merged over the default
+            :data:`PATH_STYLE` (a wide, translucent red line)
         :param kwargs: arguments passed to :class:`~roboticstoolbox.mobile.drivers.VehicleDriverBase`
         :raises ValueError: ``path`` is not a 2xN array
 
@@ -439,6 +443,9 @@ class PurePursuit(VehicleDriverBase):
         If the simulation is animated, the path is plotted using ``path_style``
         and the current goal point, which changes at every time step, is shown
         using ``goal_style``.
+
+        .. versionchanged:: 1.6.0
+            ``path_style`` accepts a MATLAB-style format string, such as ``"b--"``.
 
         .. seealso:: :class:`RandomPath` ``VehicleBase``
         """
