@@ -33,7 +33,7 @@ def solvepath(
     # x[:4] is 4 coeffs of curvature polynomial
     # x[4] is total path length
     # q0 is initial state of the vehicle
-    maxcurvature = 0
+    maxcurvature = 0.0
 
     def dotfunc(s: float, q: ArrayLike, poly: ArrayLike) -> tuple[float, float, float]:
         # q = (x, y, θ)

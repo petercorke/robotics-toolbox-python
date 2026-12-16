@@ -100,6 +100,7 @@ def _python_fkine(data: Any, q: Any, base: Any, tool: Any, include_base: Any) ->
     else:
         tools = tool
 
+    T: Any
     if l > 1:
         T = np.zeros((l, 4, 4), dtype=object)
     else:
