@@ -450,8 +450,9 @@ class TestERobot(unittest.TestCase):
 
         qd = np.r_[0.5, -0.25]
         tf = robot.jointdynamics(q, qd)
-        self.assertAlmostEqual(tf[0][1][1], j1.B + j1.Tc[0] / qd[0])
-        self.assertAlmostEqual(tf[1][1][1], j2.B + j2.Tc[1] / qd[1])
+        # Tc is a motor friction, which acts against the motor velocity |G| qd
+        self.assertAlmostEqual(tf[0][1][1], j1.B + j1.Tc[0] / (abs(j1.G) * qd[0]))
+        self.assertAlmostEqual(tf[1][1][1], j2.B + j2.Tc[1] / (abs(j2.G) * qd[1]))
 
     def test_jointdynamics_urdf_models(self):
         # Real URDF models with dynamic parameters have static links before,
@@ -504,7 +505,7 @@ class TestERobot(unittest.TestCase):
         self.assertEqual(len(tf), 2)
         J, B = tf[1][1]
         self.assertAlmostEqual(J, j2.Jm + M[1, 1] / j2.G**2)
-        self.assertAlmostEqual(B, 0.3 + (-0.1) / (-0.5))
+        self.assertAlmostEqual(B, 0.3 + (-0.1) / (4 * -0.5))  # G = 4
         # j1 isn't moving, so it gets no Coulomb term
         self.assertAlmostEqual(tf[0][1][1], j1.B)
 
