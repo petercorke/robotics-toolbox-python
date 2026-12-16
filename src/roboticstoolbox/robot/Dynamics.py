@@ -490,7 +490,8 @@ class DynamicsMixin:
             qdI = np.zeros((self.n, self.n))
             qddI = np.eye(self.n)
 
-            M = self.rne(qI, qdI, qddI, gravity=[0, 0, 0])
+            # rne() squeezes a single row, so reshape for a one-joint robot
+            M = self.rne(qI, qdI, qddI, gravity=[0, 0, 0]).reshape(self.n, self.n)
 
             # Compute gravity and coriolis torque torques resulting from zero
             # acceleration at given velocity & with gravity acting.
