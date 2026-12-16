@@ -162,23 +162,23 @@ class Point2Tr(FunctionBlock):
         super().__init__(**blockargs)
 
         self.inport_names(("t",))
-        self.outport_names(("T",))
+        self.outport_names(("pose",))
         if T is None:
             T = SE3()
-        self.pose = T
+        self._pose = T
         self.add_param("T", coerce=False)
 
     @property
     def T(self) -> SE3:
         """The pose whose rotation is used for every output."""
-        return self.pose
+        return self._pose
 
     @T.setter
     def T(self, value: SE3) -> None:
-        self.pose = value
+        self._pose = value
 
     def output(self, t: Any, inports: Any, x: Any) -> Any:
-        T = SE3.Rt(self.pose.R, t=inports[0])
+        T = SE3.Rt(self._pose.R, t=inports[0])
         return [T]
 
 

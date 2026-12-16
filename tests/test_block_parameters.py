@@ -176,7 +176,7 @@ class ParametersTest(ParamTestCase):
         block = self.bd().POINT2TR()
         pose = SE3.Rx(0.3)
         block.set_param("T", pose)
-        self.assertIs(block.pose, pose)
+        self.assertIs(block._pose, pose)
 
     def test_vehicle_limits_reach_the_model(self):
         block = self.bd().BICYCLE(L=2, speed_max=3)
