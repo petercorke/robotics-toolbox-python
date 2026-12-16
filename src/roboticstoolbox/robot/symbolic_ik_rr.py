@@ -171,6 +171,7 @@ from roboticstoolbox.robot.symbolic_ik import (
     _dh_info,
     _emit,
     _make_plan,
+    _c_floating,
     _provenance,
 )
 
@@ -642,10 +643,10 @@ static const int IKRR_SHIFT[9] = @@SHIFT@@;
 /* The matrices of the fourteen equations for the pose T, 4x4 row-major. */
 static void ikrr_matrices(const double *T, double *Psin, double *Pcos, double *Pone, double *Q) {
 @@TDECL@@
-    memset(Psin, 0, 14 * 9 * sizeof(double));
-    memset(Pcos, 0, 14 * 9 * sizeof(double));
-    memset(Pone, 0, 14 * 9 * sizeof(double));
-    memset(Q, 0, 14 * 8 * sizeof(double));
+    (void)memset(Psin, 0, 14u * 9u * sizeof(double));
+    (void)memset(Pcos, 0, 14u * 9u * sizeof(double));
+    (void)memset(Pone, 0, 14u * 9u * sizeof(double));
+    (void)memset(Q, 0, 14u * 8u * sizeof(double));
 @@MATRICES@@
 }
 
@@ -662,7 +663,7 @@ static void ikrr_matmul(const double *A, int m, int k, const double *B, int n, d
 
 /* The 12x12 block from six equations, and the same multiplied by x_u. */
 static void ikrr_embed(const double *E, double *M) {
-    memset(M, 0, 144 * sizeof(double));
+    (void)memset(M, 0, 144u * sizeof(double));
     for (int r = 0; r < 6; ++r) {
         for (int c = 0; c < 9; ++c) {
             M[r * 12 + c] = E[r * 9 + c];
@@ -700,7 +701,7 @@ static void ikrr_fkine(const double *theta, double *T) {
     for (int i = 0; i < 6; ++i) {
         ikrr_dh(theta[i], i, L);
         ikrr_mul4(T, L, P);
-        memcpy(T, P, sizeof(P));
+        (void)memcpy(T, P, sizeof(P));
     }
 }
 
@@ -737,7 +738,7 @@ static void ikrr_refine(double *theta, const double *T) {
             ikrr_mul4(tmp, suffix, dT);
             for (int j = 0; j < 12; ++j) J[j * 6 + i] = dT[j];
             ikrr_mul4(links[i], suffix, next);
-            memcpy(suffix, next, sizeof(next));
+            (void)memcpy(suffix, next, sizeof(next));
         }
         ikrr_qr(J, 12, 6, Qf);
         ikrr_qr_solve(J, Qf, 12, 6, residual, dtheta);
@@ -772,7 +773,7 @@ static int ikrr_solve(const double *T, double tol, double (*solutions)[6], int *
 
     /* eliminate the monomials of the right hand joints with the null space of Q */
     double R[14 * 8];
-    memcpy(R, Q, sizeof(R));
+    (void)memcpy(R, Q, sizeof(R));
     ikrr_qr(R, 14, 8, Qf);
     for (int r = 0; r < 6; ++r) {
         for (int c = 0; c < 9; ++c) {
@@ -798,13 +799,13 @@ static int ikrr_solve(const double *T, double tol, double (*solutions)[6], int *
 
     /* the eigenvalues x of (M2 x^2 + M1 x + M0) v = 0, from a companion matrix */
     double lead[144], B[12 * 24], C[24 * 24], wr[24], wi[24];
-    memcpy(lead, M2, sizeof(lead));
+    (void)memcpy(lead, M2, sizeof(lead));
     for (int i = 0; i < 12; ++i) {
         for (int j = 0; j < 12; ++j) { B[i * 24 + j] = M0[i * 12 + j]; B[i * 24 + 12 + j] = M1[i * 12 + j]; }
     }
     *count = 0;
     if (!ikrr_lu_solve(lead, 12, B, 24)) return 1;
-    memset(C, 0, sizeof(C));
+    (void)memset(C, 0, sizeof(C));
     for (int i = 0; i < 12; ++i) {
         C[i * 24 + 12 + i] = 1.0;
         for (int j = 0; j < 24; ++j) C[(12 + i) * 24 + j] = -B[i * 24 + j];
@@ -841,10 +842,10 @@ static int ikrr_solve(const double *T, double tol, double (*solutions)[6], int *
         /* the dropped joint, from  A_drop = (A_0..A_drop-1)^-1 T (A_drop+1..A_5)^-1 */
         double pre[16], post[16], L[16], P[16], inv[16], mid[16], D[16];
         for (int j = 0; j < 16; ++j) { pre[j] = (j % 5 == 0) ? 1.0 : 0.0; post[j] = pre[j]; }
-        for (int i = 0; i < IKRR_DROP; ++i) { ikrr_dh(theta[i], i, L); ikrr_mul4(pre, L, P); memcpy(pre, P, sizeof(P)); }
-        for (int i = IKRR_DROP + 1; i < 6; ++i) { ikrr_dh(theta[i], i, L); ikrr_mul4(post, L, P); memcpy(post, P, sizeof(P)); }
+        for (int i = 0; i < IKRR_DROP; ++i) { ikrr_dh(theta[i], i, L); ikrr_mul4(pre, L, P); (void)memcpy(pre, P, sizeof(P)); }
+        for (int i = IKRR_DROP + 1; i < 6; ++i) { ikrr_dh(theta[i], i, L); ikrr_mul4(post, L, P); (void)memcpy(post, P, sizeof(P)); }
         double T4[16];
-        memcpy(T4, T, 12 * sizeof(double));
+        (void)memcpy(T4, T, 12u * sizeof(double));
         T4[12] = 0; T4[13] = 0; T4[14] = 0; T4[15] = 1;
         ikrr_inverse(pre, inv);
         ikrr_mul4(inv, T4, mid);
@@ -866,7 +867,7 @@ static int ikrr_solve(const double *T, double tol, double (*solutions)[6], int *
         }
         int duplicate = 0;
         for (int k = 0; k < *count; ++k) if (ikrr_same(q, solutions[k])) duplicate = 1;
-        if (!duplicate) { memcpy(solutions[*count], q, sizeof(q)); ++*count; }
+        if (!duplicate) { (void)memcpy(solutions[*count], q, sizeof(q)); ++*count; }
     }
     if (*count > 0) return 0;
     return ambiguous ? 1 : 2;
@@ -878,6 +879,9 @@ static int ikrr_solve(const double *T, double tol, double (*solutions)[6], int *
 _FRONT_C = """\
 /* T is the 4x4 end-effector pose, row-major.  Solutions are written to
  * solutions[0..*count-1], each IKINE_DOF joint values in (-pi, pi]. */
+ik_status @@NAME@@(const double T[16], double tol,
+                  double solutions[IKINE_MAX_SOLUTIONS][IKINE_DOF], int *count);
+
 ik_status @@NAME@@(const double T[16], double tol,
                   double solutions[IKINE_MAX_SOLUTIONS][IKINE_DOF], int *count) {
     return (ik_status)ikrr_solve(T, tol, solutions, count, IKINE_MAX_SOLUTIONS);
@@ -1605,7 +1609,7 @@ class General6RIK(AnalyticIK):
             f"    const double T{i} = T[{i}];" for i in range(12) if sp.Symbol(f"T{i}", real=True) in used
         ]
         tdecl = "\n".join(lines)
-        body = [f"    const double {sym} = {printer.doprint(e)};" for sym, e in replacements]
+        body = [f"    const double {sym} = {_c_floating(printer.doprint(e))};" for sym, e in replacements]
         pos = 0
         for matrix_name, m in zip(("Psin", "Pcos", "Pone", "Q"), symbolic):
             for r in range(m.rows):
@@ -1613,7 +1617,7 @@ class General6RIK(AnalyticIK):
                     e = reduced[pos]
                     pos += 1
                     if e != 0:
-                        body.append(f"    {matrix_name}[{r * m.cols + c}] = {printer.doprint(e)};")
+                        body.append(f"    {matrix_name}[{r * m.cols + c}] = {_c_floating(printer.doprint(e))};")
         left, right, drop = _SPLITS[k]
         def clist(values) -> str:
             return "{" + ", ".join(repr(float(v)) for v in values) + "}"
