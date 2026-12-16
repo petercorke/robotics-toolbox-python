@@ -365,6 +365,22 @@ class TestBaseRobot(unittest.TestCase):
 
         self.assertIsInstance(panda.manufacturer, str)
 
+    def test_str_unnamed(self):
+        # an unnamed robot shows its class, not an empty name
+        from roboticstoolbox import DHRobot, RevoluteDH
+
+        for robot in [
+            Robot(ET.Rz() * ET.tx(1)),
+            DHRobot([RevoluteDH(a=1)]),
+        ]:
+            self.assertEqual(robot.name, "")
+            first = str(robot).splitlines()[0]
+            self.assertNotIn(": ,", first)
+            self.assertTrue(first.startswith(type(robot).__name__ + ", 1 joints"))
+
+        named = Robot(ET.Rz() * ET.tx(1), name="myrobot")
+        self.assertTrue(str(named).startswith("Robot: myrobot, 1 joints"))
+
     def test_str(self):
         panda = rtb.models.Panda()
         pr2 = rtb.models.PR2()
