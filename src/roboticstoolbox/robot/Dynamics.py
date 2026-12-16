@@ -732,8 +732,12 @@ class DynamicsMixin:
 
         """
 
+        # One entry per joint, in joint order. Static links, such as the
+        # fixed links of a URDF model, have no actuator and are skipped.
+        joints = [link for link in self.links if link.isjoint]
+
         tf = []
-        for j, link in enumerate(self.links):
+        for j, link in enumerate(joints):
             # compute inertia for this joint
             zero = np.zeros(self.n)
             qdd = np.zeros(self.n)
