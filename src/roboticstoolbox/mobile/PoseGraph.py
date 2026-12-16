@@ -18,7 +18,6 @@ import pgraph
 import scipy.sparse
 import scipy.sparse.linalg
 import spatialmath.base as smb
-from matplotlib.cbook import normalize_kwargs
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch
 from progress.bar import FillingCirclesBar
@@ -477,8 +476,8 @@ class PoseGraph:
 
     def plot(
         self,
-        vertex_style: dict[str, Any] | None = None,
-        edge_style: dict[str, Any] | None = None,
+        vertex_style: dict[str, Any] | str | None = None,
+        edge_style: dict[str, Any] | str | None = None,
         *,
         vopt: dict[str, Any] | None = None,
         eopt: dict[str, Any] | None = None,
@@ -487,10 +486,10 @@ class PoseGraph:
         """
         Plot the pose graph
 
-        :param vertex_style: Matplotlib options for the vertices, merged over
-            :data:`VERTEX_STYLE`
-        :param edge_style: Matplotlib options for the edges, merged over
-            :data:`EDGE_STYLE`
+        :param vertex_style: Matplotlib options or a format string for the
+            vertices, merged over :data:`VERTEX_STYLE`
+        :param edge_style: Matplotlib options or a format string, without a
+            marker, for the edges, merged over :data:`EDGE_STYLE`
         :param vopt: deprecated, use ``vertex_style``
         :param eopt: deprecated, use ``edge_style``
         :param kwargs: options passed to ``pgraph.UGraph.plot``
@@ -498,6 +497,10 @@ class PoseGraph:
         .. deprecated:: 1.5.0
             ``vopt`` and ``eopt`` are deprecated, use ``vertex_style`` and
             ``edge_style``.
+
+        .. versionchanged:: 1.6.0
+            ``vertex_style`` and ``edge_style`` accept a MATLAB-style format
+            string, such as ``"go"``.
 
         .. seealso:: :meth:`optimize`
         """
@@ -622,8 +625,8 @@ class PoseGraph:
         iterations: int = 10,
         animate: bool = False,
         retain: bool = True,
-        vertex_style: dict[str, Any] | None = None,
-        edge_style: dict[str, Any] | None = None,
+        vertex_style: dict[str, Any] | str | None = None,
+        edge_style: dict[str, Any] | str | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -633,15 +636,20 @@ class PoseGraph:
         :param animate: show the graph after each iteration, defaults to False
         :param retain: retain the graph of each iteration in the animation, in
             increasingly dark gray, defaults to True
-        :param vertex_style: Matplotlib options for the vertices when animating
-        :param edge_style: Matplotlib options for the edges when animating, the
-            color is set by ``retain``
+        :param vertex_style: Matplotlib options or a format string for the
+            vertices when animating
+        :param edge_style: Matplotlib options or a format string, without a
+            marker, for the edges when animating, the color is set by ``retain``
         :param kwargs: options passed to ``pgraph.UGraph.plot`` when animating
         :raises NotImplementedError: the graph has landmark vertices
 
         .. deprecated:: 1.5.0
             ``vopt`` and ``eopt`` are deprecated, use ``vertex_style`` and
             ``edge_style``.
+
+        .. versionchanged:: 1.6.0
+            ``vertex_style`` and ``edge_style`` accept a MATLAB-style format
+            string, such as ``"go"``.
 
         Each iteration solves the linearized least-squares problem for a
         correction to all the poses, which are updated in place.  Iteration
@@ -667,9 +675,9 @@ class PoseGraph:
 
         eprev = math.inf
         if animate:
-            eo = normalize_kwargs(edge_style or {}, FancyArrowPatch)
+            eo = _merge_style({}, edge_style, FancyArrowPatch)
             if vertex_style is not None:
-                kwargs["vertex_opt"] = normalize_kwargs(vertex_style, Line2D)
+                kwargs["vertex_opt"] = _merge_style({}, vertex_style, Line2D)
             if retain:
                 colors = plt.cm.Greys(np.linspace(0.3, 1, iterations))
 

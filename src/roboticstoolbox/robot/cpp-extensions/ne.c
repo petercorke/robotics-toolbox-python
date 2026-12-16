@@ -138,9 +138,10 @@ newton_euler (
 	     */
 	    for (j = 0; j < robot->njoints; j++) {
 
-		/* create angular vector from scalar input */
-		qdv.z = qd[j*stride]; 
-		qddv.z = qdd[j*stride];
+		/* create angular vector from scalar input, a flipped joint
+		 * moves in the negative direction of its axis */
+		qdv.z = links[j].flip ? -qd[j*stride] : qd[j*stride];
+		qddv.z = links[j].flip ? -qdd[j*stride] : qdd[j*stride];
 
 		switch (links[j].jointtype) {
 		case REVOLUTE:
@@ -246,9 +247,10 @@ newton_euler (
 	     */
 	    for (j = 0; j < robot->njoints; j++) {
 
-		/* create angular vector from scalar input */
-		qdv.z = qd[j*stride]; 
-		qddv.z = qdd[j*stride];
+		/* create angular vector from scalar input, a flipped joint
+		 * moves in the negative direction of its axis */
+		qdv.z = links[j].flip ? -qd[j*stride] : qd[j*stride];
+		qddv.z = links[j].flip ? -qdd[j*stride] : qdd[j*stride];
 
 		switch (links[j].jointtype) {
 		case REVOLUTE:
@@ -480,6 +482,9 @@ newton_euler (
 			t = vect_dot(f(j), &t1);
 			break;
 		}
+		/* a flipped joint moves in the negative direction of its axis */
+		if (l->flip)
+			t = -t;
 
 		/*
 		 * add actuator dynamics and friction
