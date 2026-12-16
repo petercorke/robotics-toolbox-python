@@ -782,7 +782,7 @@ class CirclePath(SourceBlock):
 
     Circular motion.
 
-    :inputs: 0 or 1
+    :inputs: 0
     :outputs: 1
     :states: 0
 
@@ -1395,10 +1395,6 @@ class Inertia(FunctionBlock):
     :blockname:`INERTIA`
 
     Robot arm inertia matrix.
-
-    :inputs: 1 [ndarray(N)]
-    :outputs: 3 [ndarray(N,N)]
-    :states: 0
 
     :inputs: 1
     :outputs: 1
