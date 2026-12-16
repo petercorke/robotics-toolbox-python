@@ -59,8 +59,9 @@ class DynamicsMixin:
         # ``hasdynamics`` is a cached flag, so this costs nothing
         if not self.hasdynamics:
             raise ValueError(
-                f"model '{self.name}' has no dynamic parameters (all link masses "
-                "and motor inertias are zero); use a model that defines them, for "
+                f"model '{self.name}' has no dynamic parameters (all link masses, "
+                "inertias and motor inertias are zero); use a model that defines "
+                "them, for "
                 "example rtb.models.DH.Panda(), or set m, r and I on its links"
             )
 
@@ -489,7 +490,8 @@ class DynamicsMixin:
             qdI = np.zeros((self.n, self.n))
             qddI = np.eye(self.n)
 
-            M = self.rne(qI, qdI, qddI, gravity=[0, 0, 0])
+            # rne() squeezes a single row, so reshape for a one-joint robot
+            M = self.rne(qI, qdI, qddI, gravity=[0, 0, 0]).reshape(self.n, self.n)
 
             # Compute gravity and coriolis torque torques resulting from zero
             # acceleration at given velocity & with gravity acting.

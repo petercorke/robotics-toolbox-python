@@ -54,6 +54,40 @@ def test_motor_inertia_only():
     assert not robot.hasdynamics
 
 
+def test_link_inertia_only():
+    # a link with an inertia tensor but no mass or motor inertia has dynamics
+    robot = _bare_dh()
+    robot[0].I = [0.1, 0.1, 0.1]
+    assert robot[0].hasdynamics
+    assert robot.hasdynamics
+    robot[0].I = np.zeros((3, 3))
+    assert not robot[0].hasdynamics
+    assert not robot.hasdynamics
+
+
+def test_link_inertia_given_to_constructor():
+    assert RevoluteDH(a=1.0, I=[1, 2, 3]).hasdynamics
+
+
+def test_one_massless_link_is_fine():
+    # the first link of the DH Puma560 has zero mass, the robot still has dynamics
+    robot = _bare_dh()
+    robot[1].m = 2.0
+    assert not robot[0].hasdynamics
+    assert robot.hasdynamics
+
+
+def test_dynamic_parameter_defaults():
+    link = RevoluteDH(a=1.0)
+    assert link.m == 0.0
+    np.testing.assert_array_equal(link.r, np.zeros(3))
+    np.testing.assert_array_equal(link.I, np.zeros((3, 3)))
+    assert link.Jm == 0.0
+    assert link.B == 0.0
+    np.testing.assert_array_equal(link.Tc, np.zeros(2))
+    assert link.G == 1.0
+
+
 def test_link_shared_by_two_robots():
     link = RevoluteDH(a=1.0)
     r1 = DHRobot([link], name="r1")

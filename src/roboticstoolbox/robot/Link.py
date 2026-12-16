@@ -124,12 +124,12 @@ class BaseLink(SceneNode, ABC):
     :param name: name of the link
     :param parent: a reference to the parent link in the kinematic chain
     :param joint_name: the name of the joint variable
-    :param m: dynamic - link mass
-    :param r: dynamic - position of COM with respect to link frame
-    :param I: dynamic - inertia of link with respect to COM
-    :param Jm: dynamic - motor inertia
-    :param B: dynamic - motor viscous friction
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param m: dynamic - link mass, default 0
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
+    :param Jm: dynamic - motor inertia, default 0
+    :param B: dynamic - motor viscous friction, default 0
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :param qlim: joint variable limits [min, max]
     :param geometry: the visual geometry which represents the link. This is used
@@ -155,6 +155,11 @@ class BaseLink(SceneNode, ABC):
     - For a more sophisticated actuator model use the ``actuator``
         attribute which is not initialized or used by this Toolbox.
     - There is no ability to name a joint as supported by URDF
+    - The dynamic parameters are optional, and any that are not given take the
+        default shown above.  A link with a zero mass is fine, a massless
+        intermediate link for example, but a robot for which every link has zero
+        mass, inertia and motor inertia has no inertial dynamics, and its dynamics
+        methods raise ``ValueError``, see :attr:`hasdynamics`.
 
     """
 
@@ -202,9 +207,10 @@ class BaseLink(SceneNode, ABC):
         def dynpar(self: Any, name: Any, value: Any, default: Any) -> None:
             setattr(self, name, default if value is None else value)
 
-        # the setters of the mass and motor inertia keep this up to date, and need
-        # both to exist
+        # the setters of the mass, inertia and motor inertia keep this up to date,
+        # and need all three to exist
         self._m = 0.0
+        self._I = np.zeros((3, 3))
         self._Jm = 0.0
         self._hasdynamics = False
 
@@ -615,17 +621,25 @@ class BaseLink(SceneNode, ABC):
         """
         Link has dynamic parameters (Link superclass)
 
-        :returns: True if the link has a non-zero mass or motor inertia
+        :returns: True if the link has a non-zero mass, inertia or motor inertia
 
         These are the parameters that the inertial dynamics need.  The value is
-        kept up to date by the setters of ``m`` and ``Jm``, so it follows a
-        mass that is set, and set back to zero.
+        kept up to date by the setters of ``m``, ``I`` and ``Jm``, so it follows a
+        mass that is set, and set back to zero.  A link that has none of them is
+        fine, a massless intermediate link for example, but a robot for which no
+        link has any of them has no inertial dynamics, see
+        :attr:`BaseRobot.hasdynamics`.  Friction alone does not count, since
+        without inertia the joint acceleration is not defined.
 
         .. versionchanged:: 1.5.0
             This was true if any dynamic parameter, or even a kinematic
             parameter of a DH link, had been assigned, even to zero.  A link
             with only friction parameters, or one made with ``m=0``, now
             reports False.
+
+        .. versionchanged:: 1.5.1
+            A non-zero link inertia ``I`` counts, as well as the mass and the
+            motor inertia.
 
         .. rubric:: Examples
 
@@ -688,9 +702,12 @@ class BaseLink(SceneNode, ABC):
         self._update_hasdynamics()
 
     def _update_hasdynamics(self) -> None:
-        # whether the link has dynamics is a property of its mass and motor inertia
+        # whether the link has dynamics is a property of its mass, inertia and motor
+        # inertia
         global _dynamics_version
-        self._hasdynamics = _nonzero(self._m) or _nonzero(self._Jm)
+        self._hasdynamics = (
+            _nonzero(self._m) or _nonzero(self._I) or _nonzero(self._Jm)
+        )
         _dynamics_version += 1
 
     # -------------------------------------------------------------------------- #
@@ -806,6 +823,7 @@ class BaseLink(SceneNode, ABC):
             raise ValueError("invalid shape passed: must be (3,3), (6,), (3,)")
 
         self._I = np.array(I_new)  # a copy, the caller's is not shared
+        self._update_hasdynamics()
 
     # -------------------------------------------------------------------------- #
 
@@ -1509,13 +1527,13 @@ class Link(BaseLink):
     :param name: name of the link
     :param parent: a reference to the parent link in the kinematic chain
     :param joint_name: the name of the joint variable
-    :param m: dynamic - link mass
-    :param r: dynamic - position of COM with respect to link frame
-    :param I: dynamic - inertia of link with respect to COM
-    :param Jm: dynamic - motor inertia
-    :param B: dynamic - motor viscous friction
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
-    :param G: dynamic - gear ratio
+    :param m: dynamic - link mass, default 0
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
+    :param Jm: dynamic - motor inertia, default 0
+    :param B: dynamic - motor viscous friction, default 0
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :param qlim: joint variable limits [min, max]
     :param geometry: the visual geometry which represents the link. This is used
         to display the link in Swift
