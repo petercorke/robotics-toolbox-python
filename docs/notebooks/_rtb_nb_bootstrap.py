@@ -6,7 +6,8 @@ JupyterLite (Pyodide/WASM, in-browser).
 
 This file is the single source of truth for that logic. Every notebook's own
 bootstrap cell is a generated copy of this file's content, produced by
-sync_bootstrap.py -- see docs/notebooks/README.md for the full explanation.
+the notebooks-sync-bootstrap hook from rvc-ecosystem -- see
+docs/notebooks/README.md for the full explanation.
 """
 
 import subprocess
