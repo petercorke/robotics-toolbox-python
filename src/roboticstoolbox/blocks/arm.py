@@ -727,7 +727,7 @@ class CTraj(SourceBlock):
 
     nin = 0
     nout = 1
-    outlabels = ("T",)
+    outlabels = ("pose",)
 
     def __init__(
         self, T1: Any, T2: Any, T: Any, trapezoidal: bool = True, **blockargs: Any

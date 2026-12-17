@@ -279,6 +279,11 @@ class SpatialBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(block.test_output(t=0)[0], T1)
         nt.assert_array_almost_equal(block.test_output(t=5)[0], T2)
 
+    def test_pose_output_names(self):
+        # an output named like the parameter T could not be reached by name
+        for block in (Point2Tr(), CTraj(SE3(), SE3.Tx(1), T=5)):
+            self.assertEqual(block.pose.port, 0)
+
     def test_trapezoidal(self):
 
         block = Trapezoidal(2, 3, T=5)
