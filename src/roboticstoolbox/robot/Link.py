@@ -637,7 +637,7 @@ class BaseLink(SceneNode, ABC):
             with only friction parameters, or one made with ``m=0``, now
             reports False.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             A non-zero link inertia ``I`` counts, as well as the mass and the
             motor inertia.
 

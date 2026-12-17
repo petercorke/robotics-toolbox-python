@@ -556,7 +556,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             >>> print(robot.table())
             >>> robot.table().markdown()
 
-        .. versionadded:: 1.5.1
+        .. versionadded:: 1.6.0
         """
 
         if border is None:
@@ -625,7 +625,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         not given a placeholder, because ``name or other.name`` is how an unnamed
         robot takes the name of a robot that it is built from.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             An unnamed robot no longer shows an empty name, as in ``DHRobot: , 1 joints``.
         """
         label = self._class_label()
@@ -855,7 +855,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             dynamics methods now raise ``ValueError`` if it is False, where they
             returned zeros or raised ``LinAlgError``.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             A non-zero link inertia ``I`` counts, as well as the mass and the
             motor inertia, so a model that has only link inertias now reports True.
 
@@ -1937,7 +1937,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
 
         .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.qlim` :meth:`~roboticstoolbox.robot.Link.Link.qlim`
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The values are in joint-index order, as accepted by :meth:`fkine`, and each lies within
             the limits of its own joint.  For a robot whose joint indices are not in link order,
             values used to be assigned to the wrong joints and often fell outside their limits.

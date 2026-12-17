@@ -260,7 +260,7 @@ class PoERobot(Robot):
             >>> print(robot.table())
             >>> robot.table().markdown()
 
-        .. versionadded:: 1.5.1
+        .. versionadded:: 1.6.0
         """
 
         if border is None:
