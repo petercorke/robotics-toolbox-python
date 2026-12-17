@@ -146,6 +146,19 @@ class TestPlannerPlot(PlannerPlotTestCase):
         self.assertEqual(len(lines_with(self.ax, color="k", linestyle="-")), 1)
         self.assertEqual(len(lines_with(self.ax, color="c", linewidth=1)), 1)
 
+    def test_path_style_can_set_zorder(self):
+        # zorder has a default of 9, but a layer is allowed to give its own
+        self.plot(
+            path_style=(
+                dict(color="m", linewidth=5, zorder=21),
+                dict(color="c", linewidth=2),
+            )
+        )
+        (magenta,) = lines_with(self.ax, color="m", linewidth=5)
+        (cyan,) = lines_with(self.ax, color="c", linewidth=2)
+        self.assertEqual(magenta.get_zorder(), 21)
+        self.assertEqual(cyan.get_zorder(), 9)
+
     def test_invalid_format_string(self):
         with self.assertRaises(ValueError):
             self.plot(goal_style="gq")
