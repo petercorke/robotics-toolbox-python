@@ -1243,9 +1243,13 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         .. versionchanged:: 1.0.3
             Removed 'both' option for axes, added a custom list option.
 
+        .. versionchanged:: 1.5.1
+            ``start`` and ``end`` were swapped, so a ``start`` other than the base
+            link gave a manipulability of zero.
+
         """
 
-        ets = self.ets(end, start)
+        ets = self.ets(start, end)
 
         axes_list: list[bool] = []
 
@@ -2107,7 +2111,10 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
                     I_int = I_int + SpatialInertia(m=link.m, r=link.r, I=link.I)
 
                 if link.v is not None:
-                    s.append(link.v.s)  # type: ignore[attr-defined]  # ET, not ET2
+                    # a flipped joint moves in the negative direction of
+                    # its axis, as in fkine and the Jacobians (#1011)
+                    sj = link.v.s  # type: ignore[attr-defined]  # ET, not ET2
+                    s.append(-sj if link.v.isflip else sj)
                     past_joint = True
 
             I[i] = I_int

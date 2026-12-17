@@ -450,8 +450,9 @@ class TestERobot(unittest.TestCase):
 
         qd = np.r_[0.5, -0.25]
         tf = robot.jointdynamics(q, qd)
-        self.assertAlmostEqual(tf[0][1][1], j1.B + j1.Tc[0] / qd[0])
-        self.assertAlmostEqual(tf[1][1][1], j2.B + j2.Tc[1] / qd[1])
+        # Tc is a motor friction, which acts against the motor velocity |G| qd
+        self.assertAlmostEqual(tf[0][1][1], j1.B + j1.Tc[0] / (abs(j1.G) * qd[0]))
+        self.assertAlmostEqual(tf[1][1][1], j2.B + j2.Tc[1] / (abs(j2.G) * qd[1]))
 
     def test_jointdynamics_urdf_models(self):
         # Real URDF models with dynamic parameters have static links before,
@@ -504,7 +505,7 @@ class TestERobot(unittest.TestCase):
         self.assertEqual(len(tf), 2)
         J, B = tf[1][1]
         self.assertAlmostEqual(J, j2.Jm + M[1, 1] / j2.G**2)
-        self.assertAlmostEqual(B, 0.3 + (-0.1) / (-0.5))
+        self.assertAlmostEqual(B, 0.3 + (-0.1) / (4 * -0.5))  # G = 4
         # j1 isn't moving, so it gets no Coulomb term
         self.assertAlmostEqual(tf[0][1][1], j1.B)
 
@@ -634,11 +635,11 @@ class TestERobot2(unittest.TestCase):
 
         self.assertEqual(
             str(Q[0]),
-            "a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(-a1*m2*qd0*cos(q1) - m2*r2*(qd0 + qd1))*sin(q1) + g*m1*r1*cos(q0) + m1*qdd0*r1**2 + m2*r2**2*(qdd0 + qdd1) - m2*r2*(-a1*qd0*qd1*sin(q1) - a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)) - (a1*sin(q1)**2 + a1*cos(q1)**2)*(m2*(a1*qd0*qd1*cos(q1) - a1*qdd0*sin(q1) - g*sin(q0)*cos(q1) - g*sin(q1)*cos(q0)) + (qd0 + qd1)*(-a1*m2*qd0*cos(q1) - m2*r2*(qd0 + qd1)))*sin(q1) - (a1*sin(q1)**2 + a1*cos(q1)**2)*(-a1*m2*qd0*(-qd0 - qd1)*sin(q1) - m2*r2*(qdd0 + qdd1) + m2*(-a1*qd0*qd1*sin(q1) - a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)))*cos(q1)",
+            "-a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(a1*m2*qd0*cos(q1) - m2*r2*(-qd0 - qd1))*sin(q1) - g*m1*r1*cos(q0) + m1*qdd0*r1**2 - m2*r2**2*(-qdd0 - qdd1) + m2*r2*(-a1*qd0*qd1*sin(q1) + a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)) + (a1*sin(q1)**2 + a1*cos(q1)**2)*(m2*(a1*qd0*qd1*cos(q1) + a1*qdd0*sin(q1) - g*sin(q0)*cos(q1) - g*sin(q1)*cos(q0)) + (-qd0 - qd1)*(a1*m2*qd0*cos(q1) - m2*r2*(-qd0 - qd1)))*sin(q1) + (a1*sin(q1)**2 + a1*cos(q1)**2)*(a1*m2*qd0*(qd0 + qd1)*sin(q1) - m2*r2*(-qdd0 - qdd1) + m2*(-a1*qd0*qd1*sin(q1) + a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)))*cos(q1)",
         )
         self.assertEqual(
             str(Q[1]),
-            "a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(-a1*m2*qd0*cos(q1) - m2*r2*(qd0 + qd1))*sin(q1) + m2*r2**2*(qdd0 + qdd1) - m2*r2*(-a1*qd0*qd1*sin(q1) - a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1))",
+            "-a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(a1*m2*qd0*cos(q1) - m2*r2*(-qd0 - qd1))*sin(q1) - m2*r2**2*(-qdd0 - qdd1) + m2*r2*(-a1*qd0*qd1*sin(q1) + a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1))",
         )
 
 
