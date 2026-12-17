@@ -1,0 +1,35 @@
+# Robotics Toolbox for Python -- replication of the holistic mobile-manipulation
+# controller from Haviland, Suenderhauf and Corke, "A Holistic Approach to
+# Reactive Mobile Manipulation", RA-L 2022 (examples/holistic_mm_*.py).
+# Headless image: builds the nanobind C++ extensions from source and runs the
+# paper's Experiment 1 (goals 4 m in front / right / behind, moving goal) and
+# Experiment 2 (random reaching tasks, k_eps and J_m ablations) without Swift.
+#
+# Build from the repository root (the build context is the whole repository;
+# at most 3 parallel compile jobs):
+#   docker build -f docker/Dockerfile.holistic -t rtb-holistic .
+# Run demo (CPU only; prints "[demo] RESULT: PASS|FAIL"; NTASKS=200 by default):
+#   docker run --rm --cpus=3 rtb-holistic
+# Full paper protocol (1000 random reaching tasks per configuration, ~15 min):
+#   docker run --rm --cpus=3 -e NTASKS=1000 rtb-holistic
+FROM python:3.12-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive PIP_NO_CACHE_DIR=1 MPLBACKEND=Agg \
+    PYTHONDONTWRITEBYTECODE=1 MAKEFLAGS=-j3 CMAKE_BUILD_PARALLEL_LEVEL=3
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential cmake git \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /rtb
+COPY . /rtb
+
+# rtb-data from the repo (meshes/xacros incl. qut_frankie_description), then the
+# toolbox with the QP extra (qpsolvers + quadprog) used by the holistic controller.
+RUN pip install ./rtb-data \
+    && pip install ".[qp]" \
+    && cd / && python -c "import roboticstoolbox._fknm_c, roboticstoolbox._frne_c; print('compiled extensions OK')"
+
+RUN useradd --create-home --uid 1000 rtb
+USER rtb
+WORKDIR /home/rtb
+CMD ["python", "/rtb/docker/holistic_demo.py"]

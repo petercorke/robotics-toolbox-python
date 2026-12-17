@@ -211,8 +211,6 @@ def quintic_polynomials_planner(
 # ====================== RTB wrapper ============================= #
 
 
-# Copyright (c) 2022 Peter Corke: https://github.com/petercorke/robotics-toolbox-python
-# Released under the MIT license: https://github.com/AtsushiSakai/PythonRobotics/blob/master/LICENSE
 class QuinticPolyStatus(NamedTuple):
     """Time, velocity, acceleration and jerk along the path"""
 

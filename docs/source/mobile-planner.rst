@@ -6,7 +6,8 @@ configuration :math:`\vec{q} \in \mathbb{R}^2` or :math:`\vec{q} \in \mathbb{R}^
 All inherit from :class:`~roboticstoolbox.mobile.PlannerBase`.
 
 Some planners are based on code from the PathPlanning category of
-`PythonRobotics <https://github.com/AtsushiSakai/PythonRobotics>`_ by Atsushi Sakai.
+`PythonRobotics <https://github.com/AtsushiSakai/PythonRobotics>`_ by Atsushi Sakai,
+see :doc:`third-party`.
 
 .. inheritance-diagram:: roboticstoolbox.mobile.Bug2.Bug2 roboticstoolbox.mobile.DistanceTransformPlanner.DistanceTransformPlanner roboticstoolbox.mobile.DstarPlanner.DstarPlanner roboticstoolbox.mobile.PRMPlanner.PRMPlanner roboticstoolbox.mobile.LatticePlanner.LatticePlanner roboticstoolbox.mobile.DubinsPlanner.DubinsPlanner roboticstoolbox.mobile.ReedsSheppPlanner.ReedsSheppPlanner roboticstoolbox.mobile.CurvaturePolyPlanner.CurvaturePolyPlanner roboticstoolbox.mobile.QuinticPolyPlanner.QuinticPolyPlanner roboticstoolbox.mobile.RRTPlanner.RRTPlanner
     :parts: 1
