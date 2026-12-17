@@ -1042,8 +1042,8 @@ class BaseETS(MutableSequence[ETT]):
             )
             if e.offset != 0:
                 new.offset = sign * e.offset
-            if sign > 0 and e._joint_name is not None:
-                new._joint_name = e._joint_name
+            if sign > 0 and e._label is not None:
+                new._label = e._label
             return new
         return make(sign * e.param)
 

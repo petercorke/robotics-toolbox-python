@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 import warnings
 from copy import deepcopy
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, NamedTuple
 
 from numpy import deg2rad, eye, ndarray, pi
 from numpy.linalg import inv as npinv
@@ -93,52 +93,81 @@ def _resolve_param(
 _MINUS_SIGNS = ("-", "\u2212")  # hyphen-minus and the Unicode minus sign
 
 
-def _parse_joint_descriptor(s: str) -> tuple[int | None, bool]:
+class _JointLabel(NamedTuple):
     """
-    Parse a joint descriptor string into (jindex, flip).
+    The displayed name of a joint made from a descriptor, such as ``"-q(3)"``
+
+    The name is kept as the text around the joint number, and not as one string,
+    so that it can be shown again when the number changes: ``Rz("q3")`` whose
+    ``jindex`` is set to 7 is shown as ``Rz(q7)``.
+    """
+
+    sign: str  #: ``""``, ``"-"``, ``"+"`` or the Unicode minus sign, as written
+    prefix: str  #: the text before the number, or the whole name if it has none
+    suffix: str  #: the text after the number
+    width: int  #: the digits of a number written with leading zeros, else 0
+    one_based: bool  #: the number counts from one, the name ended with ``_``
+    number: bool  #: the name has a number
+
+    def render(self, jindex: int | None) -> str:
+        """The name to display for a joint with this ``jindex``"""
+        if not self.number:
+            return self.sign + self.prefix
+        n = "" if jindex is None else str(int(jindex) + self.one_based).zfill(self.width)
+        return self.sign + self.prefix + n + self.suffix
+
+
+def _parse_joint_descriptor(s: str) -> tuple[int | None, bool, _JointLabel]:
+    """
+    Parse a joint descriptor string into (jindex, flip, label).
 
     A leading '-' (or the Unicode minus sign) sets flip, and a leading '+' is
-    ignored; the sign is then stripped. The first run of digits found anywhere
-    in what remains becomes the joint index - this treats 'theta2', 'q2', 'q(3)'
-    and 'θ_3' the same regardless of how the index is set off from the rest of
-    the name. If no digit is found, jindex is None, so the joint falls through
-    to ETS's existing auto-numbering for unassigned joints.
+    ignored; the sign is then stripped.  The last run of digits found in what
+    remains becomes the joint index - this treats 'theta2', 'q2', 'q(3)' and
+    'θ_3' the same regardless of how the index is set off from the rest of the
+    name, and 'UR5q2' as joint 2.  If no digit is found, jindex is None, so the
+    joint falls through to ETS's existing auto-numbering for unassigned joints.
 
     Joint indices count from zero.  A name that ends with an underscore, such as
     'A1_' or 'θ2_', counts from one: the index is one less than the digits.
 
+    The label is the text around the number, to display the joint again
+    whatever its index becomes.
+
     :raises ValueError: the name counts from one and the number is zero
     """
-    flip = s[:1] in _MINUS_SIGNS
-    if s[:1] in _MINUS_SIGNS or s[:1] == "+":
-        s = s[1:]
+    sign = s[:1] if s[:1] in _MINUS_SIGNS or s[:1] == "+" else ""
+    flip = sign in _MINUS_SIGNS
+    body = s[len(sign) :]
 
-    match = re.search(r"\d+", s)
-    jindex = int(match.group()) if match else None
+    runs = list(re.finditer(r"\d+", body))
+    if not runs:
+        # the name is shown as given, an underscore at the end included
+        return None, flip, _JointLabel(sign, body, "", 0, False, False)
 
-    if jindex is not None and s.endswith("_"):
+    digits = runs[-1]
+    jindex = int(digits.group())
+    one_based = body.endswith("_")
+    if one_based:
         if jindex == 0:
             raise ValueError(
-                f"joint name {s!r} ends with an underscore, so the number must "
+                f"joint name {body!r} ends with an underscore, so the number must "
                 "count from one, but it is zero"
             )
         jindex -= 1
-
-    return jindex, flip
-
-
-def _joint_display_name(s: str) -> str:
-    """
-    The name of a joint, as displayed, from its descriptor
-
-    The underscore that says the number counts from one is an instruction and is
-    not part of the name, so 'A1_' is displayed as 'A1'.  A name without a number
-    is shown as given.
-    """
-    body = s[1:] if s[:1] in _MINUS_SIGNS or s[:1] == "+" else s
-    if s.endswith("_") and re.search(r"\d", body):
-        return s[:-1]
-    return s
+    # the underscore that says the number counts from one is an instruction and is
+    # not part of the name that is displayed
+    name = body[:-1] if one_based else body
+    width = len(digits.group()) if digits.group().startswith("0") else 0
+    label = _JointLabel(
+        sign,
+        name[: digits.start()],
+        name[digits.end() :],
+        width if width > 1 else 0,
+        one_based,
+        True,
+    )
+    return jindex, flip, label
 
 
 class BaseET:
@@ -171,10 +200,10 @@ class BaseET:
 
         self._kind = axis
 
-        # A custom joint display name, e.g. "theta2" from a string `param`
-        # descriptor below - printed by __str__ in place of the generic
-        # "q2" when set.
-        self._joint_name: str | None = None
+        # The text around the number of a joint name, e.g. "theta" for "theta2",
+        # from a string `param` descriptor below - printed by __str__ in place of
+        # the generic "q2" when set, with the number that the joint has now.
+        self._label: _JointLabel | None = None
 
         # A string `param` that doesn't parse as a plain number is a joint
         # descriptor (e.g. "theta2", "-q(3)", "θ_3"): regex-parsed for
@@ -192,8 +221,7 @@ class BaseET:
                         "cannot specify `jindex` or `flip` alongside a string "
                         "joint descriptor for `param`"
                     )
-                jindex, flip = _parse_joint_descriptor(descriptor)
-                self._joint_name = _joint_display_name(descriptor)
+                jindex, flip, self._label = _parse_joint_descriptor(descriptor)
                 param = None
 
         flip = bool(flip)  # None (not given, and not set above) -> False
@@ -244,6 +272,11 @@ class BaseET:
             # computes `_T`, sets `_isstaticsym`/`_joint`, and (for ET)
             # syncs the compiled acceleration struct.
             self.param = param
+
+    @property
+    def _joint_name(self) -> str | None:
+        """The name of the joint from its descriptor, with its current number"""
+        return None if self._label is None else self._label.render(self.jindex)
 
     def __str__(self) -> str:
         param_str = ""
