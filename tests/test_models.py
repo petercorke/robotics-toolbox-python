@@ -35,6 +35,19 @@ class TestModels(unittest.TestCase):
         frankie.qr
         frankie.qz
 
+    def test_frankieURDF(self):
+        # a non-holonomic base (Rz then tx) carrying the 7-joint Panda arm, the
+        # holistic mobile manipulation examples rely on this structure
+        frankie = rp.models.URDF.Frankie()
+        self.assertEqual(frankie.n, 9)
+        self.assertEqual(len(frankie.qr), 9)
+        self.assertEqual(len(frankie.qz), 9)
+        joints = [link for link in frankie.links if link.isjoint]
+        self.assertTrue(joints[0].isrevolute)
+        self.assertTrue(joints[1].isprismatic)
+        self.assertTrue(all(link.isrevolute for link in joints[2:]))
+        self.assertEqual(len(frankie.grippers), 1)
+
     def test_PandaURDF(self):
         panda = rp.models.Panda()
         panda.qr
