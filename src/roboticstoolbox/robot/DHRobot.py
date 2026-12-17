@@ -1067,38 +1067,36 @@ class DHRobot(Robot):
 
         return T
 
-    def fkine_path(self, q: Any, old: Any = None) -> Any:
+    def fkine_path(self, q: Any, old: Any = None) -> SE3:
         """
         Compute the pose of every link frame
 
         :param q: The joint configuration
-        :type q:  darray(n)
-        :return: Pose of all links
-        :rtype: SE3 instance
+        :type q: array_like(n)
+        :param old: Ignored, retained for backwards compatibility
+        :returns: A sequence of ``robot.nlinks + 1`` poses
 
-        ``T = robot.fkine_path(q)`` is  an SE3 instance with ``robot.nlinks +
-        1`` values:
-
-        - ``T[0]`` is the base transform
-        - ``T[i+1]`` is the pose of link whose ``number`` is ``i``
+        For ``T = robot.fkine_path(q)``, ``T[0]`` is the base transform and
+        ``T[i+1]`` is the pose of link ``i``. The last pose includes the tool
+        transform, if present.
 
         .. rubric:: References
 
         - Kinematic Derivatives using the Elementary Transform
           Sequence, J. Haviland and P. Corke
         """
-        T = self.base
-        q = getvector(q)
-        Tj = T
+        pose = self.base
+        path = SE3.Empty()
+        path.append(pose)
 
-        for q, L in zip(q, self.links):
-            Tj *= L.A(q)
-            T.append(Tj)
+        for qi, link in zip(getvector(q), self.links):
+            pose = pose * link.A(qi)
+            path.append(pose)
 
         if self._tool is not None:
-            T[-1] *= self.tool
+            path[-1] = pose * self.tool
 
-        return T
+        return path
 
     def fkine_all(self, q: Any = None, old: bool = True) -> Any:
         """

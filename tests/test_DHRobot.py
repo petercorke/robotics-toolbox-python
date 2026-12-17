@@ -8,6 +8,7 @@ import numpy as np
 import roboticstoolbox as rp
 import spatialmath as sm
 import unittest
+from unittest.mock import patch
 import math
 import pytest
 
@@ -848,6 +849,17 @@ class TestDHRobot(unittest.TestCase):
         for i in range(len(T)):
             nt.assert_array_almost_equal(T[i].A, Tall[i].A)
         nt.assert_array_almost_equal(T[-1].A, puma.fkine(puma.qn).A)
+
+    def test_fkine_path_does_not_extend_base(self):
+        puma = rp.models.DH.Puma560()
+        base = sm.SE3.Tx(0.2)
+        # The normal getter returns a fresh SE3, masking any changes to it.
+        with patch.object(type(puma), "base", base):
+            path = puma.fkine_path(puma.qn, old=True)
+
+        self.assertEqual(len(base), 1)
+        self.assertEqual(len(path), puma.nlinks + 1)
+        nt.assert_array_equal(path[0].A, base.A)
 
     def test_fkine_path_base_and_tool(self):
         base = sm.SE3(1.0, -2.0, 0.5) * sm.SE3.Rz(0.4)
