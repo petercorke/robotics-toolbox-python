@@ -38,7 +38,7 @@ class Frankie(URDFRobot):
     <https://github.com/petercorke/robotics-toolbox-python/wiki/Panda-models>`_
     page.
 
-    .. versionchanged:: 1.5.1
+    .. versionchanged:: 1.6.0
         Restored the mobile base.  Since 1.5.0 this was just a Panda arm, with 7
         joints and no base, which broke the holistic mobile manipulation examples.
 

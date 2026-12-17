@@ -990,7 +990,7 @@ class LSPB(Trapezoidal):
 
     Deprecated: use ``Trapezoidal`` instead.
 
-    .. deprecated:: 1.5.1
+    .. deprecated:: 1.6.0
         ``LSPB`` (linear segment with parabolic blend) was renamed ``Trapezoidal``.
         This alias lets block diagrams made before the rename load, with a
         ``FutureWarning`` when the block is created.

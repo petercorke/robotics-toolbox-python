@@ -376,7 +376,7 @@ class DHRobot(Robot):
             >>> print(robot.table())
             >>> robot.table().markdown()
 
-        .. versionadded:: 1.5.1
+        .. versionadded:: 1.6.0
         """
 
         if border is None:
@@ -699,7 +699,7 @@ class DHRobot(Robot):
         .. warning:: Computed on the first access. If kinematic parameters
               subsequently change this will not be reflected.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             Link lengths are counted by magnitude, and the travel of a prismatic joint
             accounts for its limits, offset and flip, so the estimate is a safe upper bound.
             A negative ``d`` used to reduce it, and only the upper joint limit was used.  The
