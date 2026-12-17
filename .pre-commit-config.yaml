@@ -1,4 +1,14 @@
+# The checks that keep the notebooks in docs/notebooks in step, from rvc-ecosystem:
+# outputs cleared and the generated bootstrap cell up to date.  See docs/notebooks/README.md.
+# Install the hooks once, in any clone or worktree, with:  make setup
+# CI runs the same hooks (docs.yml).
 repos:
+  - repo: https://github.com/petercorke/rvc-ecosystem
+    rev: d21147cc356c167511e4b92b43edc54be35a37d9  # main on 2026-11-20; a tag (v1) once there is one
+    hooks:
+      - id: notebooks-clear-outputs
+      - id: notebooks-sync-bootstrap
+
   # Enforce Conventional Commits format on every local commit message.
   # Install once: pip install pre-commit && pre-commit install --hook-type commit-msg
   - repo: https://github.com/compilerla/conventional-pre-commit

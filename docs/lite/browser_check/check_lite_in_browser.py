@@ -77,14 +77,24 @@ class CheckFailed(Exception):
     """A check failed; the message says which."""
 
 
+def bootstrap_cell_source() -> str:
+    """The generated bootstrap cell, as the notebooks carry it.
+
+    The pre-commit hooks (and the docs.yml check) keep every notebook's copy up to date,
+    so the first one found is the real cell.
+    """
+    for notebook in sorted(NOTEBOOKS.glob("*.ipynb")):
+        for cell in json.loads(notebook.read_text(encoding="utf-8"))["cells"]:
+            source = "".join(cell["source"])
+            if cell["cell_type"] == "code" and source.startswith("# RTB_BOOTSTRAP_CELL"):
+                return source
+    raise CheckFailed(f"no notebook in {NOTEBOOKS} has a bootstrap cell")
+
+
 def make_notebook(path: Path) -> None:
     """Write browser_check.ipynb, with the real generated bootstrap cell."""
-    sys.path.insert(0, str(NOTEBOOKS))
-    import sync_bootstrap
-
-    template = (NOTEBOOKS / "_rtb_nb_bootstrap.py").read_text(encoding="utf-8")
     sources = list(CELLS)
-    sources[BOOTSTRAP] = "".join(sync_bootstrap.generated_source(template))
+    sources[BOOTSTRAP] = bootstrap_cell_source()
     nb = {
         "cells": [
             {
