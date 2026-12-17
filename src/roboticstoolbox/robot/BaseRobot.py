@@ -500,6 +500,68 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         unicode = rtb_get_param("unicode")
         border = "thin" if unicode else "ascii"
 
+        s = self._title()
+        if self.manufacturer is not None and len(self.manufacturer) > 0:
+            s += f" (by {self.manufacturer})"
+        s += f", {self.n} joints ({self.structure})"
+        if len(self.grippers) > 0:
+            s += (
+                f", {len(self.grippers)} gripper{'s' if len(self.grippers) > 1 else ''}"
+            )
+        if self.nbranches > 1:
+            s += f", {self.nbranches} branches"
+        if self._hasdynamics:
+            s += ", dynamics"
+        if any([len(link.geometry) > 0 for link in self.links]):
+            s += ", geometry"
+        if any([len(link.collision) > 0 for link in self.links]):
+            s += ", collision"
+        s += "\n"
+
+        s += str(self.table(border))
+        s += self.configurations_str(border=border)
+
+        return s
+
+    def table(self, border: str | None = None) -> ANSITable:
+        """
+        Table of the links of the robot
+
+        :param border: border style of the table, any style known to
+            ``ansitable``, for example ``"ascii"``, ``"thin"`` or ``"thick"``.
+            Defaults to ``"thin"`` if the ``unicode`` parameter is set, else
+            ``"ascii"``, as used by ``print(robot)``.
+        :returns: table of the links, one row per link
+
+        The table has one row per link, giving its index, its name, its joint
+        index if it has a joint, the name of its parent link, and the ETS
+        from the parent link to this link, as shown by ``print(robot)``.
+
+        - Constant links are shown in blue.
+        - End-effector links are prefixed with an @
+        - Angles in degrees
+        - The robot base frame is denoted as ``BASE`` and is equal to the
+            robot's ``base`` attribute.
+
+        The returned object can be printed as a table with a text border, or
+        rendered in a markup format by its methods such as ``markdown()``,
+        ``latex()``, ``html()`` or ``rest()``.
+
+        .. rubric:: Examples
+
+        .. runblock:: pycon
+
+            >>> import roboticstoolbox as rtb
+            >>> robot = rtb.models.ETS.Panda()
+            >>> print(robot.table())
+            >>> robot.table().markdown()
+
+        .. versionadded:: 1.6.0
+        """
+
+        if border is None:
+            border = "thin" if rtb_get_param("unicode") else "ascii"
+
         table = ANSITable(
             Column("link", headalign="^", colalign=">"),
             Column("link", headalign="^", colalign="<"),
@@ -535,28 +597,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
                 f"{s}",
             )
 
-        s = f"{self._class_label()}: {self.name}"
-        if self.manufacturer is not None and len(self.manufacturer) > 0:
-            s += f" (by {self.manufacturer})"
-        s += f", {self.n} joints ({self.structure})"
-        if len(self.grippers) > 0:
-            s += (
-                f", {len(self.grippers)} gripper{'s' if len(self.grippers) > 1 else ''}"
-            )
-        if self.nbranches > 1:
-            s += f", {self.nbranches} branches"
-        if self._hasdynamics:
-            s += ", dynamics"
-        if any([len(link.geometry) > 0 for link in self.links]):
-            s += ", geometry"
-        if any([len(link.collision) > 0 for link in self.links]):
-            s += ", collision"
-        s += "\n"
-
-        s += str(table)
-        s += self.configurations_str(border=border)
-
-        return s
+        return table
 
     def __repr__(self) -> str:
         return str(self)
@@ -574,6 +615,21 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         if cls.__module__.startswith(_FRAMEWORK_MODULES):
             return cls.__name__
         return f"{cls.__mro__[1].__name__}.{cls.__name__}"
+
+    def _title(self) -> str:
+        """
+        The start of the first line of the robot's display
+
+        The class label, then ``: name`` if the robot has a name, so an unnamed robot
+        is ``Robot`` and not ``Robot: ``.  The name is deliberately left empty, and
+        not given a placeholder, because ``name or other.name`` is how an unnamed
+        robot takes the name of a robot that it is built from.
+
+        .. versionchanged:: 1.6.0
+            An unnamed robot no longer shows an empty name, as in ``DHRobot: , 1 joints``.
+        """
+        label = self._class_label()
+        return f"{label}: {self.name}" if self.name else label
 
     # --------------------------------------------------------------------- #
     # --------- Properties ------------------------------------------------ #
@@ -775,7 +831,8 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         """
         Robot has dynamic parameters
 
-        :returns: True if at least one link has a non-zero mass or motor inertia
+        :returns: True if at least one link has a non-zero mass, inertia or motor
+            inertia
 
         These are the parameters that the inertial dynamics need.  It is false for
         a model of the kinematics only, such as the default ``rtb.models.Panda``,
@@ -785,8 +842,11 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         link and not all, since the first link of the DH Puma560 has a mass of
         zero.
 
-        The answer is cached, and recomputed only when the mass or motor inertia
-        of a link has been changed, so it costs nothing to ask.
+        The answer is cached, and recomputed only when the mass, inertia or motor
+        inertia of a link has been changed, so it costs nothing to ask.  Friction
+        alone does not count, since without inertia the joint acceleration is not
+        defined.  A link has none of these if it is made without the ``m``, ``I``
+        and ``Jm`` arguments, which all default to zero.
 
         .. versionchanged:: 1.5.0
             This was true if any dynamic parameter had been assigned, even to
@@ -794,6 +854,10 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             A robot made from DH links with no masses reported True.  The
             dynamics methods now raise ``ValueError`` if it is False, where they
             returned zeros or raised ``LinAlgError``.
+
+        .. versionchanged:: 1.6.0
+            A non-zero link inertia ``I`` counts, as well as the mass and the
+            motor inertia, so a model that has only link inertias now reports True.
 
         .. warning:: **Behaviour change.**  Scripts that call the dynamics
             methods on a kinematics-only model, and accept the zeros, now get a
@@ -812,7 +876,8 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         version = _dyn_version()
         cache = self._dyn_cache
         if cache is None or cache[0] != version:
-            # the mass or motor inertia of some link has changed since the last time
+            # the mass, inertia or motor inertia of some link has changed since the
+            # last time
             cache = (version, any(link.hasdynamics for link in self.links))
             self._dyn_cache = cache
         return cache[1]
@@ -1872,7 +1937,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
 
         .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.qlim` :meth:`~roboticstoolbox.robot.Link.Link.qlim`
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The values are in joint-index order, as accepted by :meth:`fkine`, and each lies within
             the limits of its own joint.  For a robot whose joint indices are not in link order,
             values used to be assigned to the wrong joints and often fell outside their limits.

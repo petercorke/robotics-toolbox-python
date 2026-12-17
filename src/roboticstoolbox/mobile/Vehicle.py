@@ -467,11 +467,12 @@ class VehicleBase(ABC):
                 v = vp + self._accel_max * self._dt
             elif (v - vp) / self._dt < -self._accel_max:
                 v = vp - self._accel_max * self._dt
-        v_prev[0] = v
-
         # speed limit
         if self._speed_max is not None:
             v = np.clip(v, -self._speed_max, self._speed_max)
+
+        # The next acceleration limit starts from the velocity actually applied.
+        v_prev[0] = v
         return v
 
     def polygon(self, q: ArrayLike) -> Polygon2:

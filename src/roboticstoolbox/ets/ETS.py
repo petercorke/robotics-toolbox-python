@@ -419,7 +419,7 @@ class ETS(BaseETS[ET]):
             >>> e.insert(2, f)
             >>> e
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             Editing the sequence also refreshes the cached joint indices, as well as the
             compiled kinematics.  The joint indices used to be kept from before the edit, so a
             chain edited into a different number of joints could fail in methods that use them,
@@ -1040,7 +1040,7 @@ class ETS(BaseETS[ET]):
         - J. Haviland, and P. Corke. "Manipulator Differential Kinematics Part II:
           Acceleration and Advanced Applications." arXiv preprint arXiv:2207.01794 (2022).
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The derivatives of order 3 and higher were wrong (they differed from finite
             differences of the Hessian by as much as the derivative itself) and are corrected.
             Orders 1 and 2 are unchanged.
@@ -1359,7 +1359,7 @@ class ETS(BaseETS[ET]):
         .. versionchanged:: 1.0.4
             Merged the Levenberg-Marquardt IK solvers into the ik_LM method
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             ``q0`` and the returned ``q`` are in the joint order that :meth:`eval` reads.
             When the joint numbers are a permutation of ``0..n-1`` that is joint-number
             order; the solution used to be in order along the chain, so it did not
@@ -1468,7 +1468,7 @@ class ETS(BaseETS[ET]):
 
         .. seealso:: :meth:`ik_LM` :meth:`ik_GN` :meth:`ikine_NR`
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             ``q0`` and the returned ``q`` are in the joint order that :meth:`eval` reads.
             When the joint numbers are a permutation of ``0..n-1`` that is joint-number
             order; the solution used to be in order along the chain, so it did not
@@ -1601,7 +1601,7 @@ class ETS(BaseETS[ET]):
 
         .. seealso:: :meth:`ik_LM` :meth:`ik_NR` :meth:`ikine_GN`
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             ``q0`` and the returned ``q`` are in the joint order that :meth:`eval` reads.
             When the joint numbers are a permutation of ``0..n-1`` that is joint-number
             order; the solution used to be in order along the chain, so it did not

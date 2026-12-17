@@ -387,7 +387,7 @@ class IKSolver(ABC):
             For a trajectory, ``residual`` is now the maximum over the poses,
             previously it was the minimum, which hid poses that were solved badly.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             ``q0`` and the returned ``q`` are in the joint order that
             :meth:`ETS.eval` reads.  When the joint numbers are a permutation of
             ``0..n-1`` that is joint-number order; the solution used to be in order
