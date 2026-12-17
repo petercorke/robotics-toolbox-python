@@ -514,6 +514,9 @@ class ArmPlot(GraphicsBlock):
         differently, such as bdsim's notebook support, can call it and not repeat it.
         """
         self.robot.q = q
+        if self.env is None:
+            return
+
         for robot_plot in self.env.robots:
             robot_plot.q = q
 
