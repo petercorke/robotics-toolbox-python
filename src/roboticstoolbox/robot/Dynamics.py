@@ -737,7 +737,7 @@ class DynamicsMixin:
         (1xN).  The Coulomb friction acts against the motor velocity,
         :math:`|G| \dot{q}`, so it adds :math:`T_c / (|G| \dot{q})` to B.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The linearized Coulomb friction is divided by the gear ratio
             :math:`|G|` as well as by the joint velocity, since ``Tc`` is a
             motor friction.  It was too large by a factor of :math:`|G|`, which
