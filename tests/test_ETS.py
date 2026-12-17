@@ -54,11 +54,11 @@ class TestETS(unittest.TestCase):
 
         l5 = Rx(90 * deg) * Rz(jindex=5)
 
-        r1 = l0 + l1 + l2 + l3 + l3 + l4 + l5
-        r2 = l0 * l1 * l2 * l3 * l3 * l4 * l5
-        r3 = rtb.ETS(l0 + l1 + l2 + l3 + l3 + l4 + l5)
-        r4 = rtb.ETS([l0, l1, l2, l3, l3, l4, l5])
-        r5 = rtb.ETS([l0, l1, l2, l3, l3, l4, Rx(90 * deg), Rz(jindex=5)])
+        r1 = l0 + l1 + l2 + l3 + l4 + l5
+        r2 = l0 * l1 * l2 * l3 * l4 * l5
+        r3 = rtb.ETS(l0 + l1 + l2 + l3 + l4 + l5)
+        r4 = rtb.ETS([l0, l1, l2, l3, l4, l5])
+        r5 = rtb.ETS([l0, l1, l2, l3, l4, Rx(90 * deg), Rz(jindex=5)])
         # r6 = rtb.ETS([r1])
         r7 = rtb.ETS(Rx(1.0))
 
@@ -791,7 +791,7 @@ class TestETS(unittest.TestCase):
         # each ET's own __str__ - a custom name from a string `param`
         # descriptor (e.g. "theta2") must show up there too, since printing
         # a full kinematic chain (not a lone ET) is the primary use case.
-        ets = Rx("theta0") * tx("q1") * Rz("-q(2)") * Ry()
+        ets = Rx("theta0") * tx("q1") * Rz("-q(2)") * Ry("q3")
 
         self.assertEqual(str(ets), "Rx(theta0) ⊕ tx(q1) ⊕ Rz(-q(2)) ⊕ Ry(q3)")
         self.assertEqual([e.jindex for e in ets], [0, 1, 2, 3])
@@ -814,7 +814,7 @@ class TestETS(unittest.TestCase):
         nt.assert_almost_equal(rx.jacob0(q), np.array([[0, 0, 0, 1, 0, 0]]).T)
         nt.assert_almost_equal(ry.jacob0(q), np.array([[0, 0, 0, 0, 1, 0]]).T)
         nt.assert_almost_equal(rz.jacob0(q), np.array([[0, 0, 0, 0, 0, 1]]).T)
-        nt.assert_almost_equal(r.jacob0(q), np.eye(6))
+        nt.assert_almost_equal(r.jacob0([0.0] * 6), np.eye(6))
 
     def test_jacobe(self):
         q = [0.0]
@@ -833,7 +833,7 @@ class TestETS(unittest.TestCase):
         nt.assert_almost_equal(rx.jacobe(q), np.array([[0, 0, 0, 1, 0, 0]]).T)
         nt.assert_almost_equal(ry.jacobe(q), np.array([[0, 0, 0, 0, 1, 0]]).T)
         nt.assert_almost_equal(rz.jacobe(q), np.array([[0, 0, 0, 0, 0, 1]]).T)
-        nt.assert_almost_equal(r.jacobe(q), np.eye(6))
+        nt.assert_almost_equal(r.jacobe([0.0] * 6), np.eye(6))
 
     def test_jacob0_sym(self):
         x = sympy.Symbol("x")
@@ -847,7 +847,17 @@ class TestETS(unittest.TestCase):
         t_z = rtb.ETS(tz(jindex=1))
         a = rtb.ETS(rtb.ET.SE3(np.eye(4)))
 
-        r = t_x + t_y + t_z + rx + ry + rz + a
+        # each joint has its own jindex, and q is indexed by it
+        r = (
+            tx(jindex=0)
+            * ty(jindex=1)
+            * tz(jindex=2)
+            * Rx(jindex=3)
+            * Ry(jindex=4)
+            * Rz(jindex=5)
+            * rtb.ET.SE3(np.eye(4))
+        )
+        q2 = np.array([0, 0, x, 0, 0, 0])
 
         print(r.jacob0(q2))
 
@@ -873,7 +883,17 @@ class TestETS(unittest.TestCase):
         t_z = rtb.ETS(tz(jindex=1))
         a = rtb.ETS(rtb.ET.SE3(np.eye(4)))
 
-        r = t_x + t_y + t_z + rx + ry + rz + a
+        # each joint has its own jindex, and q is indexed by it
+        r = (
+            tx(jindex=0)
+            * ty(jindex=1)
+            * tz(jindex=2)
+            * Rx(jindex=3)
+            * Ry(jindex=4)
+            * Rz(jindex=5)
+            * rtb.ET.SE3(np.eye(4))
+        )
+        q2 = np.array([0, 0, x, 0, 0, 0])
 
         print(r.jacobe(q2))
 
@@ -1914,7 +1934,17 @@ class TestETS(unittest.TestCase):
         t_z = rtb.ETS(tz(jindex=1))
         a = rtb.ETS(rtb.ET.SE3(np.eye(4)))
 
-        r = t_x + t_y + t_z + rx + ry + rz + a
+        # each joint has its own jindex, and q is indexed by it
+        r = (
+            tx(jindex=0)
+            * ty(jindex=1)
+            * tz(jindex=2)
+            * Rx(jindex=3)
+            * Ry(jindex=4)
+            * Rz(jindex=5)
+            * rtb.ET.SE3(np.eye(4))
+        )
+        q2 = np.array([0, 0, x, 0, 0, 0])
 
         J0 = r.jacob0(q2)
         Je = r.jacobe(q2)

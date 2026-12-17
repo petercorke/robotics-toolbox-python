@@ -53,12 +53,12 @@ class TestETS2(unittest.TestCase):
 
         l5 = R(90 * deg) * R(jindex=5)
 
-        r1 = l0 + l1 + l2 + l3 + l3 + l4 + l5
-        r2 = l0 * l1 * l2 * l3 * l3 * l4 * l5
-        r3 = rtb.ETS2(l0 + l1 + l2 + l3 + l3 + l4 + l5)
-        r4 = rtb.ETS2([l0, l1, l2, l3, l3, l4, l5])
+        r1 = l0 + l1 + l2 + l3 + l4 + l5
+        r2 = l0 * l1 * l2 * l3 * l4 * l5
+        r3 = rtb.ETS2(l0 + l1 + l2 + l3 + l4 + l5)
+        r4 = rtb.ETS2([l0, l1, l2, l3, l4, l5])
         r5 = rtb.ETS2(
-            [l0, l1, l2, l3, l3, l4, R(90 * deg), R(jindex=5)]
+            [l0, l1, l2, l3, l4, R(90 * deg), R(jindex=5)]
         )
         r6 = rtb.ETS2([r1])
         r7 = rtb.ETS2(R(1.0))
