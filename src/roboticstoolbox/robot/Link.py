@@ -1485,37 +1485,40 @@ class BaseLink(SceneNode, ABC):
 
         .. rubric:: Notes
 
-        - The friction value should be added to the motor output torque to
-            determine the nett torque. It has a negative value when qd > 0.
-        - The returned friction value is referred to the output of the
-            gearbox.
-        - The friction parameters in the Link object are referred to the
-            motor.
-        - Motor viscous friction is scaled up by :math:`G^2`.
-        - Motor Coulomb friction is scaled up by math:`G`.
-        - The appropriate Coulomb friction value to use in the
-            non-symmetric case depends on the sign of the joint velocity,
-            not the motor velocity.
-        - Coulomb friction is zero for zero joint velocity, stiction is
-            not modeled.
-        - The absolute value of the gear ratio is used.  Negative gear
-            ratios are tricky: the Puma560 robot has negative gear ratio for
-            joints 1 and 3.
+        - The friction value is added to the joint torque to find the net
+          torque.  It is negative when ``qd`` is positive, since friction opposes
+          the motion.
+        - The returned friction value is referred to the output of the gearbox,
+          the joint.
+        - The friction parameters ``B`` and ``Tc`` of the link are referred to the
+          motor.
+        - Motor viscous friction is scaled up by :math:`G^2` and motor Coulomb
+          friction by :math:`|G|`.
+        - Only :math:`G^2` and :math:`|G|` appear, so the sign of the gear ratio
+          has no effect on friction.  Negative gear ratios are common: the Puma560
+          has them for joints 1 and 3.
+        - The friction does not depend on the joint's ``flip``.  ``flip`` is only
+          a sign convention for ``q``, and ``qd`` is the velocity in those
+          coordinates.
+        - In the non-symmetric case the Coulomb friction value to use depends on
+          the sign of the joint velocity ``qd``, not on the sign of the motor
+          velocity, which differs when :math:`G` is negative.
+        - Coulomb friction is zero for zero joint velocity, stiction is not
+          modeled.
 
         """
 
-        tau = self.B * np.abs(self.G) * qd
+        # B and Tc are motor friction: the motor turns |G| times as fast as the
+        # joint, and its torque is multiplied by |G| at the joint.
+        tau = self.G**2 * self.B * qd
 
         if coulomb:
             if qd > 0:
-                tau += self.Tc[0]
+                tau += abs(self.G) * self.Tc[0]
             elif qd < 0:
-                tau += self.Tc[1]
+                tau += abs(self.G) * self.Tc[1]
 
-        # Scale up by gear ratio
-        tau = -np.abs(self.G) * tau
-
-        return tau
+        return -tau
 
 
 class Link(BaseLink):
