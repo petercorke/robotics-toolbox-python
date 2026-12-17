@@ -937,7 +937,7 @@ class PlannerBase:
                             k = change[0, 0]
 
                         for style in line_layers if dir > 0 else line_r_layers:
-                            ax.plot(path[:k, 0], path[:k, 1], zorder=9, **style)
+                            ax.plot(path[:k, 0], path[:k, 1], **{"zorder": 9, **style})
 
                         if len(change) == 0:
                             break
@@ -948,7 +948,7 @@ class PlannerBase:
                 else:
                     # forward motion only
                     for style in line_layers:
-                        ax.plot(path[:, 0], path[:, 1], zorder=9, **style)
+                        ax.plot(path[:, 0], path[:, 1], **{"zorder": 9, **style})
 
             elif ndims == 3:
                 # 3D case
