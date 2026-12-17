@@ -111,7 +111,7 @@ This is also how a backend can be developed, tested and used outside the Toolbox
 
 .. autofunction:: roboticstoolbox.backends.registry.load_backend
 
-.. versionadded:: 1.5.1
+.. versionadded:: 1.6.0
     ``register_backend`` and ``registered_backends``.  The name of a backend is no longer case sensitive.
 
 What a backend does

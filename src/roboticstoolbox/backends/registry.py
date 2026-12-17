@@ -68,7 +68,7 @@ def register_backend(
 
     .. seealso:: :func:`load_backend`, :func:`registered_backends`
 
-    .. versionadded:: 1.5.1
+    .. versionadded:: 1.6.0
     """
     key = normalise_backend_name(name)
     if not key:
@@ -102,7 +102,7 @@ def registered_backends() -> list[str]:
 
     .. seealso:: :func:`register_backend`
 
-    .. versionadded:: 1.5.1
+    .. versionadded:: 1.6.0
     """
     return sorted(_registry)
 

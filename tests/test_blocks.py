@@ -284,6 +284,11 @@ class SpatialBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(block.test_output(t=0)[0], T1)
         nt.assert_array_almost_equal(block.test_output(t=5)[0], T2)
 
+    def test_pose_output_names(self):
+        # an output named like the parameter T could not be reached by name
+        for block in (Point2Tr(), CTraj(SE3(), SE3.Tx(1), T=5)):
+            self.assertEqual(block.pose.port, 0)
+
     def test_trapezoidal(self):
 
         block = Trapezoidal(2, 3, T=5)
@@ -298,6 +303,23 @@ class SpatialBlockTest(unittest.TestCase):
         out = block.test_output(t=5)
         nt.assert_array_almost_equal(out[0], 3)
         nt.assert_array_almost_equal(out[1], 0)
+
+    def test_lspb_deprecated_alias(self):
+        # LSPB was renamed Trapezoidal without an alias, so diagrams made before
+        # the rename, such as RVC3's ploop_test.bd, would not load
+        self.assertTrue(issubclass(LSPB, Trapezoidal))
+
+        with self.assertWarns(FutureWarning):
+            block = LSPB(2, 3, T=5)
+
+        s = State()
+        block.start(s)
+        new = Trapezoidal(2, 3, T=5)
+        new.start(s)
+        for t in (0, 2.5, 5):
+            nt.assert_array_almost_equal(
+                block.test_output(t=t)[0], new.test_output(t=t)[0]
+            )
 
     def test_circlepath(self):
 

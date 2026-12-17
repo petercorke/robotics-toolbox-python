@@ -522,6 +522,65 @@ class TestDHRobot(unittest.TestCase):
         )
         nt.assert_array_almost_equal(jd[2][1], [0.000525146448377, 0.001380000000000])
 
+    def test_jointdynamics_coulomb(self):
+        # With qd given, each joint's B gains the Coulomb friction linearized
+        # at that joint's own velocity: Tc[0]/(|G| qd[j]) if moving forward,
+        # Tc[1]/(|G| qd[j]) if moving backward, nothing if stopped.  Tc is a
+        # motor friction, which acts against the motor velocity |G| qd[j].
+        puma = rp.models.DH.Puma560()
+        qd = np.array([0.5, -0.5, 0, 0.2, -0.2, 0.1])
+        jd0 = puma.jointdynamics(puma.qn)
+        jd = puma.jointdynamics(puma.qn, qd)
+        for j, link in enumerate(puma.links):
+            J0, B0 = jd0[j][1]
+            J, B = jd[j][1]
+            self.assertAlmostEqual(J, J0)
+            if qd[j] > 0:
+                expected = B0 + link.Tc[0] / (abs(link.G) * qd[j])
+            elif qd[j] < 0:
+                expected = B0 + link.Tc[1] / (abs(link.G) * qd[j])
+            else:
+                expected = B0
+            self.assertAlmostEqual(B, expected)
+
+    def test_jointdynamics_coulomb_values(self):
+        # Two revolute joints with known parameters, one moving forward and
+        # one backward, so the expected B can be written down directly.
+        l1 = rp.RevoluteDH(a=1, m=1, r=[-0.5, 0, 0], B=0.1, Tc=[0.3, -0.4], G=2)
+        l2 = rp.RevoluteDH(a=1, m=1, r=[-0.5, 0, 0], B=0.2, Tc=[0.5, -0.6], G=-3)
+        robot = rp.DHRobot([l1, l2])
+        q = [0.2, 0.4]
+
+        tf = robot.jointdynamics(q, [2.0, -4.0])
+        self.assertEqual(len(tf), 2)
+        # Tc acts against the motor velocity |G| qd, and the sign of G is irrelevant
+        self.assertAlmostEqual(tf[0][1][1], 0.1 + 0.3 / (2 * 2.0))
+        self.assertAlmostEqual(tf[1][1][1], 0.2 + (-0.6) / (3 * -4.0))
+
+        # inertia doesn't depend on the velocity, and uses |G|
+        M = robot.inertia(q)
+        self.assertAlmostEqual(tf[0][1][0], M[0, 0] / 2**2)
+        self.assertAlmostEqual(tf[1][1][0], M[1, 1] / 3**2)
+
+    def test_jointdynamics_coulomb_zero_and_list(self):
+        # qd of all zeros adds no Coulomb term, qd may be a list, and
+        # repeated calls don't accumulate friction into the links.
+        puma = rp.models.DH.Puma560()
+        B = [link.B for link in puma.links]
+        jd0 = puma.jointdynamics(puma.qn)
+
+        jdz = puma.jointdynamics(puma.qn, np.zeros(puma.n))
+        for j in range(puma.n):
+            self.assertAlmostEqual(jdz[j][1][1], jd0[j][1][1])
+
+        qd = [0.5, -0.5, 0.0, 0.2, -0.2, 0.1]
+        jd_list = puma.jointdynamics(puma.qn, qd)
+        jd_array = puma.jointdynamics(puma.qn, np.array(qd))
+        for j in range(puma.n):
+            self.assertAlmostEqual(jd_list[j][1][1], jd_array[j][1][1])
+
+        self.assertEqual([link.B for link in puma.links], B)
+
     def test_twists(self):
         # TODO
         panda = rp.models.DH.Panda()
@@ -777,6 +836,49 @@ class TestDHRobot(unittest.TestCase):
         nt.assert_array_almost_equal(Tall[5].A, t5, decimal=4)
         nt.assert_array_almost_equal(Tall[6].A, t6, decimal=4)
         nt.assert_array_almost_equal(Tall[7].A, t7, decimal=4)
+
+    def test_fkine_path(self):
+        puma = rp.models.DH.Puma560()
+        T = puma.fkine_path(puma.qn)
+
+        self.assertIsInstance(T, sm.SE3)
+        self.assertEqual(len(T), puma.nlinks + 1)
+        nt.assert_array_almost_equal(T[0].A, puma.base.A)
+        Tall = puma.fkine_all(puma.qn)
+        for i in range(len(T)):
+            nt.assert_array_almost_equal(T[i].A, Tall[i].A)
+        nt.assert_array_almost_equal(T[-1].A, puma.fkine(puma.qn).A)
+
+    def test_fkine_path_base_and_tool(self):
+        base = sm.SE3(1.0, -2.0, 0.5) * sm.SE3.Rz(0.4)
+        tool = sm.SE3(0.1, 0.2, 0.3) * sm.SE3.Rx(0.5)
+        panda = rp.models.DH.Panda()
+        panda.base = base
+        panda.tool = tool
+
+        q = panda.qr
+        T = panda.fkine_path(q)
+        Tall = panda.fkine_all(q)
+
+        self.assertIsInstance(T, sm.SE3)
+        self.assertEqual(len(T), panda.nlinks + 1)
+        nt.assert_array_almost_equal(T[0].A, base.A)
+        for i in range(panda.nlinks):
+            nt.assert_array_almost_equal(T[i].A, Tall[i].A)
+        nt.assert_array_almost_equal(T[-1].A, panda.fkine(q).A)
+        nt.assert_array_almost_equal(T[-1].A, (Tall[-1] * tool).A)
+        nt.assert_array_almost_equal(panda.base.A, base.A)
+        nt.assert_array_almost_equal(panda.tool.A, tool.A)
+
+        # Also works when tool is assigned as a raw 4x4 ndarray
+        panda.tool = tool.A
+        T_nd = panda.fkine_path(q)
+        nt.assert_array_almost_equal(T_nd[-1].A, panda.fkine(q).A)
+
+        # When _tool is explicitly None, the last frame is left unmodified
+        panda._tool = None
+        T_none = panda.fkine_path(q)
+        nt.assert_array_almost_equal(T_none[-1].A, Tall[-1].A)
 
     # def test_gravjac(self):
     #     l0 = rp.RevoluteDH(d=2, B=3, G=2, Tc=[2, -1], alpha=0.4, a=0.2,

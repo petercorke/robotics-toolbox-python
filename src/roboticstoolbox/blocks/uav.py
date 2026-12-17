@@ -17,7 +17,7 @@ class MultiRotor(ContinuousBlock):
 
     :inputs: 1
     :outputs: 1
-    :states: 16
+    :states: 12
 
     .. list-table::
         :header-rows: 1
@@ -107,7 +107,7 @@ class MultiRotor(ContinuousBlock):
       paper.
     - Robotics, Vision & Control by Peter Corke, sec 4.2 in all editions
 
-    .. versionchanged:: 1.5.1
+    .. versionchanged:: 1.6.0
         The relative air velocity at each rotor is now computed with the translational
         velocity expressed in the body frame, as in equation (15) of the paper.  The
         world-frame velocity used to be added to body-frame terms unrotated, as in the
@@ -579,10 +579,10 @@ class MultiRotorMixer(FunctionBlock):
         """
         :param model: A dictionary of vehicle geometric and inertial properties
         :type model: dict
-        :param maxw: maximum rotor speed in rad/s, defaults to 1000
-        :type maxw: float
-        :param minw: minimum rotor speed in rad/s, defaults to 5
-        :type minw: float
+        :param wmax: maximum rotor speed in rad/s, defaults to 1000
+        :type wmax: float
+        :param wmin: minimum rotor speed in rad/s, defaults to 5
+        :type wmin: float
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """

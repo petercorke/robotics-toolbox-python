@@ -59,8 +59,9 @@ class DynamicsMixin:
         # ``hasdynamics`` is a cached flag, so this costs nothing
         if not self.hasdynamics:
             raise ValueError(
-                f"model '{self.name}' has no dynamic parameters (all link masses "
-                "and motor inertias are zero); use a model that defines them, for "
+                f"model '{self.name}' has no dynamic parameters (all link masses, "
+                "inertias and motor inertias are zero); use a model that defines "
+                "them, for "
                 "example rtb.models.DH.Panda(), or set m, r and I on its links"
             )
 
@@ -161,8 +162,11 @@ class DynamicsMixin:
         qd = np.array(getvector(qd, self.n))
         tau = np.zeros(self.n)
 
-        for i in range(self.n):
-            tau[i] = self.links[i].friction(qd[i])
+        # One entry per joint, in joint order. Static links, such as the
+        # fixed links of a URDF model, have no joint friction and are skipped.
+        joints = [link for link in self.links if link.isjoint]
+        for i, link in enumerate(joints):
+            tau[i] = link.friction(qd[i])
 
         return tau
 
@@ -486,7 +490,8 @@ class DynamicsMixin:
             qdI = np.zeros((self.n, self.n))
             qddI = np.eye(self.n)
 
-            M = self.rne(qI, qdI, qddI, gravity=[0, 0, 0])
+            # rne() squeezes a single row, so reshape for a one-joint robot
+            M = self.rne(qI, qdI, qddI, gravity=[0, 0, 0]).reshape(self.n, self.n)
 
             # Compute gravity and coriolis torque torques resulting from zero
             # acceleration at given velocity & with gravity acting.
@@ -710,7 +715,7 @@ class DynamicsMixin:
         )
 
     def jointdynamics(self: RobotProto, q: Any, qd: Any = None) -> Any:
-        """
+        r"""
         Transfer function of joint actuator
 
         :param q: Joint coordinates
@@ -720,20 +725,32 @@ class DynamicsMixin:
         :returns: transfer function denominators
         :rtype: list of 2-tuples
 
-        ``tf = jointdynamics(qd, q)`` calculates a vector of n
+        ``tf = jointdynamics(q)`` calculates a vector of n
         continuous-time transfer functions that represent the transfer
-        function 1/(Js+B) for each joint based on the dynamic parameters
-        of the robot and the configuration q (n). n is the number of robot
-        joints.  The result is a list of tuples (J, B) for each joint.
+        function 1/(Js+B) for each joint **motor** based on the dynamic
+        parameters of the robot and the configuration q (n). n is the number of
+        robot joints.  The result is a list of tuples (J, B) for each joint,
+        referred to the motor side of the gearbox.
 
         ``tf = jointdynamics(q, qd)`` as above but include the linearized
         effects of Coulomb friction when operating at joint velocity QD
-        (1xN).
+        (1xN).  The Coulomb friction acts against the motor velocity,
+        :math:`|G| \dot{q}`, so it adds :math:`T_c / (|G| \dot{q})` to B.
+
+        .. versionchanged:: 1.6.0
+            The linearized Coulomb friction is divided by the gear ratio
+            :math:`|G|` as well as by the joint velocity, since ``Tc`` is a
+            motor friction.  It was too large by a factor of :math:`|G|`, which
+            is 53 to 108 for the Puma560.  Nothing changes for :math:`G=1`.
 
         """
 
+        # One entry per joint, in joint order. Static links, such as the
+        # fixed links of a URDF model, have no actuator and are skipped.
+        joints = [link for link in self.links if link.isjoint]
+
         tf = []
-        for j, link in enumerate(self.links):
+        for j, link in enumerate(joints):
             # compute inertia for this joint
             zero = np.zeros(self.n)
             qdd = np.zeros(self.n)
@@ -744,11 +761,14 @@ class DynamicsMixin:
             # compute friction
             B = link.B
             if qd is not None:
-                # add linearized Coulomb friction at the operating point
-                if qd > 0:
-                    B += link.Tc[0] / qd[j]
-                elif qd < 0:
-                    B += link.Tc[1] / qd[j]
+                # add linearized Coulomb friction at the operating point,
+                # using this joint's own velocity
+                # Tc is a motor friction, which acts against the motor velocity
+                # abs(G) * qd[j].  The sign of G is irrelevant, as in Link.friction
+                if qd[j] > 0:
+                    B += link.Tc[0] / (abs(link.G) * qd[j])
+                elif qd[j] < 0:
+                    B += link.Tc[1] / (abs(link.G) * qd[j])
             tf.append(((1,), (J, B)))
 
         return tf
