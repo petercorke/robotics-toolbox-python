@@ -99,19 +99,19 @@ class DHLink(Link):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     .. rubric:: References
@@ -711,19 +711,19 @@ class RevoluteDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the :class:`DHLink` class for a revolute joint that holds all
@@ -781,19 +781,19 @@ class PrismaticDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a prismatic joint that holds all
@@ -851,19 +851,19 @@ class RevoluteMDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a revolute joint that holds all
@@ -924,19 +924,19 @@ class PrismaticMDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a prismatic joint that holds all

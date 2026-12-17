@@ -462,7 +462,7 @@ class BaseOccupancyGrid(BaseMap):
             if inflated is not None:
                 colors.insert(1, (1, 0.75, 0.8, 1))
                 image = np.logical_or(inflated, image).astype(int) + image
-            obstacle_options = image_options | {
+            obstacle_options: dict[str, Any] = image_options | {
                 "zorder": 1,
                 "cmap": mpl.colors.ListedColormap(colors),
                 "norm": mpl.colors.Normalize(vmin=0, vmax=len(colors) - 1),

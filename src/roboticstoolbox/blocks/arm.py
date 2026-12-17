@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import spatialmath.base as smb
 from bdsim.block_types import ContinuousBlock, FunctionBlock, GraphicsBlock, SourceBlock
+from bdsim.components import deprecated_block
 from spatialmath import SE3
 
 from roboticstoolbox import quintic_func, trapezoidal_func
@@ -945,8 +946,6 @@ class Trapezoidal(SourceBlock):
     nout = 3
     outlabels = ("q", "qd", "qdd")
 
-    # TODO: change name to Trapezoidal, check if used anywhere
-
     def __init__(
         self, q0: Any, qf: Any, V: Any = None, T: Any = None, **blockargs: Any
     ) -> None:
@@ -982,6 +981,20 @@ class Trapezoidal(SourceBlock):
 
     def output(self, t: Any, inports: Any, x: Any) -> Any:
         return list(self.trapezoidalfunc(t))
+
+
+@deprecated_block("Trapezoidal")
+class LSPB(Trapezoidal):
+    r"""
+    :blockname:`LSPB <TRAPEZOIDAL>`
+
+    Deprecated: use ``Trapezoidal`` instead.
+
+    .. deprecated:: 1.5.1
+        ``LSPB`` (linear segment with parabolic blend) was renamed ``Trapezoidal``.
+        This alias lets block diagrams made before the rename load, with a
+        ``FutureWarning`` when the block is created.
+    """
 
 
 # ------------------------------------------------------------------------ #

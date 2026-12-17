@@ -418,7 +418,8 @@ class BaseETS(MutableSequence[ETT]):
 
         """
 
-        return set([self[j].jindex for j in self.joint_idx()])
+        # a joint always has a jindex, the constructor of an ETS gives them one
+        return cast("set[int]", {self[j].jindex for j in self.joint_idx()})
 
     @cached_property
     def jindices(self) -> NDArray:

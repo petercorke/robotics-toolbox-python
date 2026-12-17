@@ -16,3 +16,4 @@ Robotics Toolbox for Python
    ets
    mobile
    blocks
+   third-party

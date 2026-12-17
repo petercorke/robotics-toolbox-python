@@ -1243,9 +1243,13 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         .. versionchanged:: 1.0.3
             Removed 'both' option for axes, added a custom list option.
 
+        .. versionchanged:: 1.5.1
+            ``start`` and ``end`` were swapped, so a ``start`` other than the base
+            link gave a manipulability of zero.
+
         """
 
-        ets = self.ets(end, start)
+        ets = self.ets(start, end)
 
         axes_list: list[bool] = []
 
