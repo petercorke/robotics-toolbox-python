@@ -676,7 +676,7 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
           including its offset and flip. Without limits, only the fixed
           offset contributes; unbounded joint travel cannot be estimated.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             Translation lengths are counted by magnitude, and the travel of a prismatic
             joint accounts for its limits, offset and flip, so the estimate is a safe upper
             bound.  A negative offset used to reduce it, and only the upper joint limit was
@@ -1243,7 +1243,7 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         .. versionchanged:: 1.0.3
             Removed 'both' option for axes, added a custom list option.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             ``start`` and ``end`` were swapped, so a ``start`` other than the base
             link gave a manipulability of zero.
 
@@ -1431,7 +1431,7 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         Includes collision geometry on all grippers, using each gripper's
         own current joint configuration.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             Collision geometry on the grippers is included.  Only the arm links were
             considered, so the distance could be too large when a gripper was the nearest
             part of the robot.  :meth:`iscollided` is unchanged.
@@ -1650,7 +1650,7 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         the joint limits of the robot to be specified. See examples/mmc.py
         for use case.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             ``q`` and the rows and columns of the result are in joint-index order, and the
             joint limits are now taken in the same order.  For a robot whose joint indices
             are not in link order, the damper used another joint's limits and could leave
@@ -1715,7 +1715,7 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         The contact-point Jacobian and the obstacle's translational velocity
         are projected onto the separation normal in world coordinates.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The contact-point Jacobian is now evaluated at the closest point and in world
             axes, including the lever arm from the link origin.  It used to be the Jacobian
             of the link origin in the link frame, so a constraint matched the true rate of

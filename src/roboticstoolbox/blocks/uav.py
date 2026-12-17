@@ -107,7 +107,7 @@ class MultiRotor(ContinuousBlock):
       paper.
     - Robotics, Vision & Control by Peter Corke, sec 4.2 in all editions
 
-    .. versionchanged:: 1.5.1
+    .. versionchanged:: 1.6.0
         The relative air velocity at each rotor is now computed with the translational
         velocity expressed in the body frame, as in equation (15) of the paper.  The
         world-frame velocity used to be added to body-frame terms unrotated, as in the
