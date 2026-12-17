@@ -127,6 +127,35 @@ class TestBicycle(unittest.TestCase):
         self.assertFalse(np.allclose(odometry(1), odometry(2)))
 
 
+@pytest.mark.parametrize("model", [Bicycle, Unicycle, DiffSteer])
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_acceleration_limit_uses_the_actual_speed_after_saturation(
+    model: type[VehicleBase], direction: int
+) -> None:
+    vehicle = model(speed_max=1.0, accel_max=1.0, dt=0.1)
+    control = [10 * direction, 10 * direction if model is DiffSteer else 0]
+    for _ in range(30):
+        velocity = vehicle.deriv([0, 0, 0], control)[0]
+    assert velocity == direction
+
+    braking = [vehicle.deriv([0, 0, 0], [0, 0])[0] for _ in range(5)]
+
+    nt.assert_allclose(braking, direction * np.array([0.9, 0.8, 0.7, 0.6, 0.5]))
+
+
+@pytest.mark.parametrize("model", [Bicycle, Unicycle, DiffSteer])
+def test_acceleration_limited_controls_brake_after_speed_saturation(
+    model: type[VehicleBase],
+) -> None:
+    vehicle = model(speed_max=1.0, accel_max=2.0, dt=0.1)
+    control = [10.0, -10.0] if model is DiffSteer else [10.0, 0.0]
+    for _ in range(20):
+        vehicle.u_limited(control)
+
+    expected = [0.8, -0.8] if model is DiffSteer else [0.8, 0.0]
+    nt.assert_allclose(vehicle.u_limited([0.0, 0.0]), expected)
+
+
 class TestUnicycleAndDiffSteer(unittest.TestCase):
     def test_unicycle_circle(self) -> None:
         # unit speed and unit turn rate for half a revolution: a semicircle of

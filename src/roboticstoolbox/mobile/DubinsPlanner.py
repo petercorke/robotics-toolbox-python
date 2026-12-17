@@ -352,8 +352,6 @@ def path_planning(
 # ====================== RTB wrapper ============================= #
 
 
-# Copyright (c) 2022 Peter Corke: https://github.com/petercorke/robotics-toolbox-python
-# Released under the MIT license: https://github.com/AtsushiSakai/PythonRobotics/blob/master/LICENSE
 class DubinsStatus(NamedTuple):
     """Segment types and path lengths in the workspace's length units."""
 

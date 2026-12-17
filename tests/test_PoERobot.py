@@ -73,6 +73,42 @@ class TestPoERobot(unittest.TestCase):
         nt.assert_almost_equal(ra.jacob0(qa), ra_as_ets.jacob0(qa))
         nt.assert_almost_equal(ra.jacobe(qa), ra_as_ets.jacobe(qa))
 
+    def test_table(self):
+        from ansitable import ANSITable
+
+        # RRP: revolute axes through and off the origin, then a prismatic axis
+        link1 = PoERevolute([0, 0, 1], [0, 0, 0])
+        link2 = PoERevolute([0, 1, 0], [0.2, 0.5, 0.3])
+        link3 = PoEPrismatic([0, 1, 0])
+        T0 = SE3.Trans(0.3, 0, 0.5)
+        robot = PoERobot([link1, link2, link3], T0)
+
+        # the table is the one that print(robot) shows
+        table = robot.table()
+        self.assertIsInstance(table, ANSITable)
+        self.assertIn(str(table), str(robot))
+
+        # header row, separator row, one row per joint, then the home pose
+        # (markdown has no rule between the joints and the home pose)
+        md = table.markdown()
+        lines = [line for line in md.splitlines() if line.strip()]
+        self.assertEqual(len(lines), robot.n + 3)
+        rows = [
+            [cell.strip() for cell in line.strip()[1:-1].split("|")]
+            for line in lines[2:]
+        ]
+        self.assertEqual(rows[0], ["q1", "revolute", "0, 0, 1", "0, 0, 0"])
+        # the point on the axis closest to the origin, not the point given
+        self.assertEqual(rows[1], ["q2", "revolute", "0, 1, 0", "0.2, 0, 0.3"])
+        self.assertEqual(rows[2], ["q3", "prismatic", "0, 1, 0", ""])
+        self.assertEqual(
+            rows[3], ["T0", "home pose", "rpy/xyz = 0\u00b0, 0\u00b0, 0\u00b0", "t = 0.3, 0, 0.5"]
+        )
+
+        # ASCII border has no Unicode box-drawing characters
+        s = str(robot.table(border="ascii"))
+        self.assertFalse(any("\u2500" <= c <= "\u257f" for c in s))
+
 
 if __name__ == "__main__":
     unittest.main()

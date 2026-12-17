@@ -303,13 +303,11 @@ class DHRobot(Robot):
 
         unicode = rtb_get_param("unicode")
         border = "thin" if unicode else "ascii"
-        s = f"{self._class_label()}: {self.name}"
+        s = self._title()
 
         if self.manufacturer is not None and len(self.manufacturer) > 0:
             s += f" (by {self.manufacturer})"
         s += f", {self.n} joints ({self.structure})"
-
-        deg = 180 / np.pi
 
         if self._hasdynamics:
             s += ", dynamics"
@@ -322,6 +320,70 @@ class DHRobot(Robot):
             dh = "standard"
         s += f", {dh} DH parameters\n"
 
+        s += str(self.table(border))
+
+        # show tool and base
+        if tool is not None or base is not None:
+            table = ANSITable(
+                Column("", colalign=">"),
+                Column("", colalign="<"),
+                border=border,
+                header=False,
+            )
+            if base is not None:
+                table.row(
+                    "base",
+                    base.printline(orient="rpy/xyz", fmt="{:.2g}", file=None),
+                )
+            if tool is not None:
+                table.row(
+                    "tool",
+                    tool.strline(orient="rpy/xyz", fmt="{:.2g}"),
+                )
+            s += "\n" + str(table)
+
+        # show named configurations
+        s += self.configurations_str(border=border)
+
+        return s
+
+    def table(self, border: str | None = None) -> ANSITable:
+        """
+        Table of the Denavit-Hartenberg parameters
+
+        :param border: border style of the table, any style known to
+            ``ansitable``, for example ``"ascii"``, ``"thin"`` or ``"thick"``.
+            Defaults to ``"thin"`` if the ``unicode`` parameter is set, else
+            ``"ascii"``, as used by ``print(robot)``.
+        :returns: table of the kinematic parameters, one row per link
+
+        The table has one row per link, giving the link's kinematic parameters
+        in standard or modified DH form, as shown by ``print(robot)``, with
+        the joint limits if any link has them. Angles are in degrees. Joint
+        variables are shown as ``qj``, preceded by a minus sign if the joint
+        is flipped, and followed by the joint offset if it is not zero.
+
+        The returned object can be printed as a table with a text border, or
+        rendered in a markup format by its methods such as ``markdown()``,
+        ``latex()``, ``html()`` or ``rest()``.
+
+        .. rubric:: Examples
+
+        .. runblock:: pycon
+
+            >>> import roboticstoolbox as rtb
+            >>> robot = rtb.models.DH.Puma560()
+            >>> print(robot.table())
+            >>> robot.table().markdown()
+
+        .. versionadded:: 1.6.0
+        """
+
+        if border is None:
+            border = "thin" if rtb_get_param("unicode") else "ascii"
+
+        deg = 180 / np.pi
+
         def qstr(j: Any, link: Any) -> Any:
             j += 1
             if link.isflip:
@@ -329,9 +391,9 @@ class DHRobot(Robot):
             else:
                 s = f" q{j:d}"
 
-            if L.offset != 0:
-                sign = "+" if L.offset > 0 else "-"
-                offset = abs(L.offset)
+            if link.offset != 0:
+                sign = "+" if link.offset > 0 else "-"
+                offset = abs(link.offset)
                 if link.isprismatic:
                     s += f" {sign} {offset:}"
                 else:
@@ -384,9 +446,21 @@ class DHRobot(Robot):
                 else:
                     ql = []
                 if L.isprismatic:
-                    table.row(L.a, angle(L.alpha), angle(L.theta), qstr(j, L), *ql)
+                    table.row(
+                        format_attr(L.a),
+                        angle(L.alpha),
+                        angle(L.theta),
+                        qstr(j, L),
+                        *ql,
+                    )
                 else:
-                    table.row(L.a, angle(L.alpha), qstr(j, L), L.d, *ql)
+                    table.row(
+                        format_attr(L.a),
+                        angle(L.alpha),
+                        qstr(j, L),
+                        format_attr(L.d),
+                        *ql,
+                    )
         else:
             # DH format
             table = ANSITable(
@@ -423,32 +497,7 @@ class DHRobot(Robot):
                         *ql,
                     )
 
-        s += str(table)
-
-        # show tool and base
-        if tool is not None or base is not None:
-            table = ANSITable(
-                Column("", colalign=">"),
-                Column("", colalign="<"),
-                border=border,
-                header=False,
-            )
-            if base is not None:
-                table.row(
-                    "base",
-                    base.printline(orient="rpy/xyz", fmt="{:.2g}", file=None),
-                )
-            if tool is not None:
-                table.row(
-                    "tool",
-                    tool.strline(orient="rpy/xyz", fmt="{:.2g}"),
-                )
-            s += "\n" + str(table)
-
-        # show named configurations
-        s += self.configurations_str(border=border)
-
-        return s
+        return table
 
     # -------------------------------------------------------------------------- #
     # Properties of the links
@@ -650,7 +699,7 @@ class DHRobot(Robot):
         .. warning:: Computed on the first access. If kinematic parameters
               subsequently change this will not be reflected.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             Link lengths are counted by magnitude, and the travel of a prismatic joint
             accounts for its limits, offset and flip, so the estimate is a safe upper bound.
             A negative ``d`` used to reduce it, and only the upper joint limit was used.  The
@@ -1047,7 +1096,7 @@ class DHRobot(Robot):
             T.append(Tj)
 
         if self._tool is not None:
-            T[-1] *= self._tool
+            T[-1] *= self.tool
 
         return T
 
@@ -1642,10 +1691,10 @@ class DHRobot(Robot):
 
     def _copy_to_cpp(self) -> None:
         # Compress link data into a 1D array
-        L = np.zeros(24 * self.n)
+        L = np.zeros(25 * self.n)
 
         for i in range(self.n):
-            j = i * 24
+            j = i * 25
             L[j] = self.links[i].alpha
             L[j + 1] = self.links[i].a
             L[j + 2] = self.links[i].theta
@@ -1659,6 +1708,7 @@ class DHRobot(Robot):
             L[j + 20] = self.links[i].G
             L[j + 21] = self.links[i].B
             L[j + 22 : j + 24] = self.links[i].Tc.flatten()
+            L[j + 24] = self.links[i].isflip
 
         if self._frne is not None:
             delete(self._frne)
@@ -1987,7 +2037,7 @@ class DHRobot(Robot):
                 else:
                     # prismatic
                     Tj = link.A(q_k[j]).A
-                    d = q_k[j] + link.offset
+                    d = (-q_k[j] if link.isflip else q_k[j]) + link.offset
 
                 # compute pstar:
                 #   O_{j-1} to O_j in {j}, negative inverse of link xform
@@ -2015,14 +2065,16 @@ class DHRobot(Robot):
                 Rt = Rm[j].T  # transpose!!
                 pstar = pstarm[:, j]
                 r = link.r
+                # a flipped joint moves in the negative direction of its axis
+                zj = -z0 if link.isflip else z0
 
                 # statement order is important here
 
                 if self.mdh:
                     if link.isrevolute:
                         # revolute axis
-                        w_ = Rt @ w + z0 * qd_k[j]
-                        wd_ = Rt @ wd + z0 * qdd_k[j] + _cross(Rt @ w, z0 * qd_k[j])
+                        w_ = Rt @ w + zj * qd_k[j]
+                        wd_ = Rt @ wd + zj * qdd_k[j] + _cross(Rt @ w, zj * qd_k[j])
                         # Rt must distribute over the whole bracket, not just
                         # the first term -- matches ne.c's MODIFIED-DH branch,
                         # which does rot_trans_vect_mult() (= Rt @ ...) on the
@@ -2037,8 +2089,8 @@ class DHRobot(Robot):
                         wd_ = Rt @ wd
                         vd_ = (
                             Rt @ (_cross(wd, pstar) + _cross(w, _cross(w, pstar)) + vd)
-                            + 2 * _cross(Rt @ w, z0 * qd_k[j])
-                            + z0 * qdd_k[j]
+                            + 2 * _cross(Rt @ w, zj * qd_k[j])
+                            + zj * qdd_k[j]
                         )
                     # trailing underscore means new value, update here
                     w = w_
@@ -2047,17 +2099,17 @@ class DHRobot(Robot):
                 else:
                     if link.isrevolute:
                         # revolute axis
-                        wd = Rt @ (wd + z0 * qdd_k[j] + _cross(w, z0 * qd_k[j]))
-                        w = Rt @ (w + z0 * qd_k[j])
+                        wd = Rt @ (wd + zj * qdd_k[j] + _cross(w, zj * qd_k[j]))
+                        w = Rt @ (w + zj * qd_k[j])
                         vd = _cross(wd, pstar) + _cross(w, _cross(w, pstar)) + Rt @ vd
                     else:
                         # prismatic axis
                         w = Rt @ w
                         wd = Rt @ wd
                         vd = (
-                            Rt @ (z0 * qdd_k[j] + vd)
+                            Rt @ (zj * qdd_k[j] + vd)
                             + _cross(wd, pstar)
-                            + 2 * _cross(w, Rt @ z0 * qd_k[j])
+                            + 2 * _cross(w, Rt @ zj * qd_k[j])
                             + _cross(w, _cross(w, pstar))
                         )
 
@@ -2084,6 +2136,7 @@ class DHRobot(Robot):
             for j in range(n - 1, -1, -1):
                 link = self.links[j]
                 r = link.r
+                zj = -z0 if link.isflip else z0  # as in the forward recursion
 
                 #
                 # order of these statements is important, since both
@@ -2134,17 +2187,17 @@ class DHRobot(Robot):
                 if self.mdh:
                     if link.isrevolute:
                         # revolute axis
-                        t = nn @ z0
+                        t = nn @ zj
                     else:
                         # prismatic
-                        t = f @ z0
+                        t = f @ zj
                 else:
                     if link.isrevolute:
                         # revolute axis
-                        t = nn @ (R.T @ z0)
+                        t = nn @ (R.T @ zj)
                     else:
                         # prismatic
-                        t = f @ (R.T @ z0)
+                        t = f @ (R.T @ zj)
 
                 # add joint inertia and friction
                 #  no Coulomb friction if model is symbolic

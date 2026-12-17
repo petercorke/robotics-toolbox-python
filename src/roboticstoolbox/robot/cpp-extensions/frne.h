@@ -47,6 +47,7 @@ typedef struct _link {
     double  theta;      /* link rotation angle */
     double  offset;     /* link coordinate offset */
     Sigma jointtype;      /* axis type; revolute ('R') or prismatic ('P') */
+    int     flip;       /* joint moves in the negative direction of its axis */
 
     /**********************************************************
      ***************** dynamic parameters *********************

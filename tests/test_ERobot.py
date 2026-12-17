@@ -402,6 +402,113 @@ class TestERobot(unittest.TestCase):
             expected = -2.0 * 9.81 * 0.35 * cos(q)
             self.assertAlmostEqual(tau[0], expected, places=9)
 
+    def test_jointdynamics_static_links(self):
+        # jointdynamics returns one (J, B) per joint, in joint order, when the
+        # robot also has static links (a base before the first joint, a
+        # fixed offset between joints), as URDF models do.  It looped over
+        # every link, so on such a robot it indexed past the last joint.
+        #
+        # base (static) -> j1 (Rz) -> mid (static, tx(1)) -> j2 (Rz).  With
+        # gear ratio G, J = Jm + M[j, j] / G**2, M being the inertia matrix.
+        base = Link(ets=ETS(ET.tz(0.1)), m=1, r=[0, 0, 0], name="base")
+        j1 = Link(
+            ets=ETS(ET.Rz()),
+            m=1,
+            r=[0.5, 0, 0],
+            Jm=0.01,
+            B=0.1,
+            Tc=[0.3, -0.3],
+            G=2,
+            parent=base,
+            name="j1",
+        )
+        mid = Link(ets=ETS(ET.tx(1)), m=0.5, r=[0, 0, 0], parent=j1, name="mid")
+        j2 = Link(
+            ets=ETS(ET.Rz()),
+            m=1,
+            r=[0.5, 0, 0],
+            Jm=0.02,
+            B=0.2,
+            Tc=[0.4, -0.5],
+            G=3,
+            parent=mid,
+            name="j2",
+        )
+        robot = ERobot([base, j1, mid, j2], name="static links around joints")
+        self.assertEqual(robot.n, 2)
+
+        q = np.r_[0.3, 0.7]
+        M = robot.inertia(q)
+        joints = [j1, j2]
+
+        tf = robot.jointdynamics(q)
+        self.assertEqual(len(tf), robot.n)
+        for j, link in enumerate(joints):
+            J, B = tf[j][1]
+            self.assertAlmostEqual(J, link.Jm + M[j, j] / link.G**2)
+            self.assertAlmostEqual(B, link.B)
+
+        qd = np.r_[0.5, -0.25]
+        tf = robot.jointdynamics(q, qd)
+        # Tc is a motor friction, which acts against the motor velocity |G| qd
+        self.assertAlmostEqual(tf[0][1][1], j1.B + j1.Tc[0] / (abs(j1.G) * qd[0]))
+        self.assertAlmostEqual(tf[1][1][1], j2.B + j2.Tc[1] / (abs(j2.G) * qd[1]))
+
+    def test_jointdynamics_urdf_models(self):
+        # Real URDF models with dynamic parameters have static links before,
+        # between or after the joints.  jointdynamics must return one (J, B)
+        # per joint, matching that joint's link and its inertia-matrix entry.
+        for model in (rtb.models.UR5, rtb.models.UR10, rtb.models.KinovaGen3):
+            robot = model()
+            with self.subTest(robot=robot.name):
+                self.assertLess(robot.n, len(robot.links))
+                joints = [link for link in robot.links if link.isjoint]
+                q = robot.qz
+                M = robot.inertia(q)
+
+                tf = robot.jointdynamics(q)
+                self.assertEqual(len(tf), robot.n)
+                for j, link in enumerate(joints):
+                    num, (J, B) = tf[j]
+                    self.assertEqual(num, (1,))
+                    self.assertAlmostEqual(J, link.Jm + M[j, j] / link.G**2)
+                    self.assertAlmostEqual(B, link.B)
+
+                tf = robot.jointdynamics(q, np.full(robot.n, 0.5))
+                self.assertEqual(len(tf), robot.n)
+
+    def test_jointdynamics_prismatic_static_links(self):
+        # A prismatic joint between static links (and a static tool after
+        # it): its entry is the second one, not the fourth, and friction uses
+        # that joint's own velocity.
+        base = Link(ets=ETS(ET.tz(0.2)), m=1, r=[0, 0, 0], name="base")
+        j1 = Link(ets=ETS(ET.Rz()), m=1, r=[0.3, 0, 0], name="j1", parent=base)
+        mid = Link(ets=ETS(ET.tx(0.5)), m=0.5, r=[0, 0, 0], parent=j1, name="mid")
+        j2 = Link(
+            ets=ETS(ET.tz()),
+            m=2,
+            r=[0, 0, 0],
+            Jm=0.05,
+            B=0.3,
+            Tc=[0.2, -0.1],
+            G=4,
+            parent=mid,
+            name="j2",
+        )
+        tool = Link(ets=ETS(ET.tz(0.1)), m=0.2, r=[0, 0, 0], parent=j2, name="tool")
+        robot = ERobot([base, j1, mid, j2, tool], name="prismatic between statics")
+        self.assertEqual(robot.n, 2)
+
+        q = np.r_[0.4, 0.1]
+        M = robot.inertia(q)
+        tf = robot.jointdynamics(q, np.r_[0.0, -0.5])
+        self.assertEqual(len(tf), 2)
+        J, B = tf[1][1]
+        self.assertAlmostEqual(J, j2.Jm + M[1, 1] / j2.G**2)
+        self.assertAlmostEqual(B, 0.3 + (-0.1) / (4 * -0.5))  # G = 4
+        # j1 isn't moving, so it gets no Coulomb term
+        self.assertAlmostEqual(tf[0][1][1], j1.B)
+
     def test_payload_end_effector_link(self):
         # The payload belongs on the end-effector link.  When static links
         # follow the last joint, as in URDF models, links[n - 1] is not the
@@ -445,6 +552,30 @@ class TestERobot(unittest.TestCase):
         nt.assert_array_almost_equal(joint1.r, [0.25, 0, 0])
         self.assertEqual(a.m, 1)
         self.assertEqual(b.m, 1)
+
+    def test_friction_static_links(self):
+        # friction(qd) has one entry per joint, each from that joint's own
+        # friction parameters, when the robot also has static links (a base
+        # before the first joint, a fixed offset between joints), as URDF
+        # models do.  It indexed self.links[0..n-1], so it used the static
+        # links' parameters and skipped the last joints.
+        base = Link(ets=ETS(ET.tz(0.1)), m=1, name="base")
+        j1 = Link(
+            ets=ETS(ET.Rz()), m=1, B=0.1, Tc=[0.3, -0.3], G=2, parent=base, name="j1"
+        )
+        mid = Link(ets=ETS(ET.tx(1)), m=0.5, parent=j1, name="mid")
+        j2 = Link(
+            ets=ETS(ET.Rz()), m=1, B=0.2, Tc=[0.4, -0.5], G=3, parent=mid, name="j2"
+        )
+        robot = ERobot([base, j1, mid, j2], name="static links around joints")
+        self.assertEqual(robot.n, 2)
+
+        qd = np.r_[0.5, -0.25]
+        nt.assert_array_almost_equal(
+            robot.friction(qd), [j1.friction(qd[0]), j2.friction(qd[1])]
+        )
+        # and these are not zero, so the check above means something
+        self.assertTrue(np.all(robot.friction(qd) != 0))
 
 
 class TestERobot2(unittest.TestCase):
@@ -504,11 +635,11 @@ class TestERobot2(unittest.TestCase):
 
         self.assertEqual(
             str(Q[0]),
-            "a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(-a1*m2*qd0*cos(q1) - m2*r2*(qd0 + qd1))*sin(q1) + g*m1*r1*cos(q0) + m1*qdd0*r1**2 + m2*r2**2*(qdd0 + qdd1) - m2*r2*(-a1*qd0*qd1*sin(q1) - a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)) - (a1*sin(q1)**2 + a1*cos(q1)**2)*(m2*(a1*qd0*qd1*cos(q1) - a1*qdd0*sin(q1) - g*sin(q0)*cos(q1) - g*sin(q1)*cos(q0)) + (qd0 + qd1)*(-a1*m2*qd0*cos(q1) - m2*r2*(qd0 + qd1)))*sin(q1) - (a1*sin(q1)**2 + a1*cos(q1)**2)*(-a1*m2*qd0*(-qd0 - qd1)*sin(q1) - m2*r2*(qdd0 + qdd1) + m2*(-a1*qd0*qd1*sin(q1) - a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)))*cos(q1)",
+            "-a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(a1*m2*qd0*cos(q1) - m2*r2*(-qd0 - qd1))*sin(q1) - g*m1*r1*cos(q0) + m1*qdd0*r1**2 - m2*r2**2*(-qdd0 - qdd1) + m2*r2*(-a1*qd0*qd1*sin(q1) + a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)) + (a1*sin(q1)**2 + a1*cos(q1)**2)*(m2*(a1*qd0*qd1*cos(q1) + a1*qdd0*sin(q1) - g*sin(q0)*cos(q1) - g*sin(q1)*cos(q0)) + (-qd0 - qd1)*(a1*m2*qd0*cos(q1) - m2*r2*(-qd0 - qd1)))*sin(q1) + (a1*sin(q1)**2 + a1*cos(q1)**2)*(a1*m2*qd0*(qd0 + qd1)*sin(q1) - m2*r2*(-qdd0 - qdd1) + m2*(-a1*qd0*qd1*sin(q1) + a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1)))*cos(q1)",
         )
         self.assertEqual(
             str(Q[1]),
-            "a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(-a1*m2*qd0*cos(q1) - m2*r2*(qd0 + qd1))*sin(q1) + m2*r2**2*(qdd0 + qdd1) - m2*r2*(-a1*qd0*qd1*sin(q1) - a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1))",
+            "-a1**2*m2*qd0**2*sin(q1)*cos(q1) + a1*qd0*(a1*m2*qd0*cos(q1) - m2*r2*(-qd0 - qd1))*sin(q1) - m2*r2**2*(-qdd0 - qdd1) + m2*r2*(-a1*qd0*qd1*sin(q1) + a1*qdd0*cos(q1) + g*sin(q0)*sin(q1) - g*cos(q0)*cos(q1))",
         )
 
 
