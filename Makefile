@@ -1,4 +1,4 @@
-.PHONY: test test-notebooks coverage docs docupdate dist clean help
+.PHONY: setup test test-notebooks coverage docs docupdate dist clean help
 .FORCE:
 
 BLUE=\033[0;34m
@@ -6,7 +6,8 @@ TOML_IMPORT = import sys; tomllib = __import__('tomllib' if sys.version_info >= 
 BLACK=\033[0;30m
 
 help:
-	@echo "$(BLUE) make test                 - run all unit tests"
+	@echo "$(BLUE) make setup                - install the git hooks (commit message, notebooks)"
+	@echo " make test                 - run all unit tests"
 	@echo " make test-notebooks       - run notebook smoke tests (requires pytest-nbmake)"
 	@echo " make coverage             - run unit tests and coverage report"
 	@echo " make docs                 - build Sphinx documentation"
@@ -17,6 +18,10 @@ help:
 	@echo " make clean                - remove dist and docs build files"
 	@echo " make help                 - this message$(BLACK)"
 
+
+setup:
+	python -m pip install pre-commit
+	pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 install-collision:
 	pip install ".[collision]"

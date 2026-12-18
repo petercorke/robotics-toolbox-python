@@ -45,6 +45,11 @@ CASES = [
     ("joint", None, False, "Rz(joint)"),
     ("joint_", None, False, "Rz(joint_)"),
     ("-joint", None, True, "Rz(-joint)"),
+    # the last number is the index, so digits in the name before it are the name
+    ("UR5q2", 2, False, "Rz(UR5q2)"),
+    ("link3_theta2", 2, False, "Rz(link3_theta2)"),
+    ("-UR5q2", 2, True, "Rz(-UR5q2)"),
+    ("UR5A3_", 2, False, "Rz(UR5A3)"),
 ]
 
 
@@ -140,3 +145,43 @@ def test_other_out_of_range_indices_get_no_hint() -> None:
     with pytest.raises(ValueError, match="out of range") as info:
         ERobot(ets)
     assert "underscore" not in str(info.value)
+
+
+# descriptor, new jindex, str(ET.Rz(descriptor)) after jindex is set
+RENUMBERED = [
+    ("q3", 7, "Rz(q7)"),
+    ("-q(2)", 7, "Rz(-q(7))"),
+    ("+q1", 4, "Rz(+q4)"),
+    ("θ_3", 0, "Rz(θ_0)"),
+    ("UR5q2", 0, "Rz(UR5q0)"),
+    # a name that counts from one is shown from one
+    ("A1_", 6, "Rz(A7)"),
+    ("-A1_", 8, "Rz(-A9)"),
+    ("A01_", 8, "Rz(A09)"),
+    # no number, nothing to follow
+    ("joint", 5, "Rz(joint)"),
+    ("joint_", 5, "Rz(joint_)"),
+]
+
+
+@pytest.mark.parametrize("descriptor, jindex, text", RENUMBERED)
+def test_the_name_follows_the_joint_index(descriptor, jindex, text) -> None:
+    et = ET.Rz(descriptor)
+    et.jindex = jindex
+    assert str(et) == text
+
+
+def test_a_name_with_braces_is_shown_as_written() -> None:
+    et = ET.Rz("{q}2")
+    assert et.jindex == 2
+    assert str(et) == "Rz({q}2)"
+    et.jindex = 5
+    assert str(et) == "Rz({q}5)"
+
+
+def test_the_name_follows_the_joint_index_in_an_ets() -> None:
+    ets = ET.Rz("q3") * ET.tx(1) * ET.Rz("q(4)")
+    assert str(ets) == "Rz(q3) ⊕ tx(1) ⊕ Rz(q(4))"
+    for joint, k in zip(ets.joints(), (1, 0)):
+        joint.jindex = k
+    assert str(ets) == "Rz(q1) ⊕ tx(1) ⊕ Rz(q(0))"

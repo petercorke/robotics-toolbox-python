@@ -514,6 +514,9 @@ class ArmPlot(GraphicsBlock):
         differently, such as bdsim's notebook support, can call it and not repeat it.
         """
         self.robot.q = q
+        if self.env is None:
+            return
+
         for robot_plot in self.env.robots:
             robot_plot.q = q
 
@@ -783,7 +786,7 @@ class CirclePath(SourceBlock):
 
     Circular motion.
 
-    :inputs: 0 or 1
+    :inputs: 0
     :outputs: 1
     :states: 0
 
@@ -902,7 +905,7 @@ class CirclePath(SourceBlock):
 
 class Trapezoidal(SourceBlock):
     r"""
-    :blockname:`Trapezoidal`
+    :blockname:`TRAPEZOIDAL`
 
     Trapezoidal scalar trajectory
 
@@ -956,6 +959,8 @@ class Trapezoidal(SourceBlock):
         :type q0: float
         :param qf: final joint coordinate
         :type qf: float
+        :param V: not used
+        :type V: float, optional
         :param T: maximum time, defaults to None
         :type T: float, optional
         :param blockargs: |BlockOptions|
@@ -1407,10 +1412,6 @@ class Inertia(FunctionBlock):
 
     Robot arm inertia matrix.
 
-    :inputs: 1 [ndarray(N)]
-    :outputs: 3 [ndarray(N,N)]
-    :states: 0
-
     :inputs: 1
     :outputs: 1
     :states: 0
@@ -1487,14 +1488,14 @@ class Inertia_X(FunctionBlock):
             - Description
         *   - Input
             - 0
-            - ndarray(6)
-            - :math:`\mathit{x}`, end-effector pose
+            - ndarray(n)
+            - :math:`\mathit{q}`, joint coordinates
         *   - Output
             - 0
             - ndarray(6,6)
             - :math:`\mathbf{M_x}`, task-space mass matrix
 
-    Task-space inertia matrix as a function of end-effector pose.
+    Task-space inertia matrix as a function of joint coordinates.
 
     .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.inertia_x`
     """
@@ -1516,6 +1517,9 @@ class Inertia_X(FunctionBlock):
         :type robot: Robot subclass
         :param representation: task-space representation, defaults to "rpy/xyz"
         :type representation: str
+        :param pinv: use a pseudo inverse of the Jacobian rather than its inverse,
+            defaults to False
+        :type pinv: bool, optional
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """
@@ -1672,7 +1676,7 @@ class FDyn_X(ContinuousBlock):
     Task-space robot arm forward dynamics.
 
     :inputs: 1
-    :outputs: 3
+    :outputs: 5
     :states: 12
 
     .. list-table::
@@ -1688,16 +1692,24 @@ class FDyn_X(ContinuousBlock):
             - :math:`\mathit{\tau}`, end-effector wrench
         *   - Output
             - 0
-            - ndarray(6)
-            - :math:`\mathit{x}`, end-effector pose
+            - ndarray(n)
+            - :math:`\mathit{q}`, joint coordinates
         *   - Output
             - 1
-            - ndarray(6)
-            - :math:`\dot{\mathit{x}}`, end-effector velocity
+            - ndarray(n)
+            - :math:`\dot{\mathit{q}}`, joint velocity
         *   - Output
             - 2
             - ndarray(6)
-            - :math:`\dot{\mathit{x}}``, end-effector acceleration
+            - :math:`\mathit{x}`, end-effector pose
+        *   - Output
+            - 3
+            - ndarray(6)
+            - :math:`\dot{\mathit{x}}`, end-effector velocity
+        *   - Output
+            - 4
+            - ndarray(6)
+            - :math:`\ddot{\mathit{x}}`, end-effector acceleration
 
     Compute the manipulator arm forward dynamics in task space, the end-effector
     acceleration for the input end-effector pose and applied end-effector wrench.  The

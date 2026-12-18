@@ -17,7 +17,7 @@ class MultiRotor(ContinuousBlock):
 
     :inputs: 1
     :outputs: 1
-    :states: 16
+    :states: 12
 
     .. list-table::
         :header-rows: 1
@@ -579,10 +579,10 @@ class MultiRotorMixer(FunctionBlock):
         """
         :param model: A dictionary of vehicle geometric and inertial properties
         :type model: dict
-        :param maxw: maximum rotor speed in rad/s, defaults to 1000
-        :type maxw: float
-        :param minw: minimum rotor speed in rad/s, defaults to 5
-        :type minw: float
+        :param wmax: maximum rotor speed in rad/s, defaults to 1000
+        :type wmax: float
+        :param wmin: minimum rotor speed in rad/s, defaults to 5
+        :type wmin: float
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """
