@@ -103,6 +103,7 @@ class ETS2(BaseETS[ET2]):
         self, arg: list[ETS2 | ET2] | list[ET2] | list[ETS2] | ET2 | ETS2 | None = None
     ) -> None:
         super().__init__()
+        self._auto_jindex: bool = False
         if isinstance(arg, list):
             for item in arg:
                 if isinstance(item, ET2):
@@ -126,7 +127,6 @@ class ETS2(BaseETS[ET2]):
         elif arg is not None:
             raise TypeError("bad arg")
         self._ndims = 2
-        self._auto_jindex = False
 
         # Check if jindices are set
         joints = self.joints()
@@ -144,19 +144,18 @@ class ETS2(BaseETS[ET2]):
             )
         else:
             # all given: they must be unique
-            jx = [int(joint.jindex) for joint in joints]
+            jx = [j for j in (joint.jindex for joint in joints) if j is not None]
             dup = sorted({k for k in jx if jx.count(k) > 1})
             if dup:
                 raise ValueError(f"jindex {dup} used by more than one joint")
 
     def __mul__(self, other: ET2 | ETS2) -> ETS2:
-        if isinstance(other, ET2):
-            return ETS2([self, other])
-        else:
-            return ETS2([self, other])  # pragma: nocover
+        pieces: list[ETS2 | ET2] = [self, other]
+        return ETS2(pieces)
 
     def __rmul__(self, other: ET2 | ETS2) -> ETS2:
-        return ETS2([other, self])  # pragma: nocover
+        pieces: list[ETS2 | ET2] = [other, self]
+        return ETS2(pieces)  # pragma: nocover
 
     def __imul__(self, rest: ET2 | ETS2) -> ETS2:
         return self + rest  # pragma: nocover
