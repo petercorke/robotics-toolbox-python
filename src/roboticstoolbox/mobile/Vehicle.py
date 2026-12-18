@@ -6,7 +6,6 @@ Python Vehicle
 
 from __future__ import annotations
 
-import sys
 import warnings
 from abc import ABC, abstractmethod
 from math import cos, pi, sin, tan
@@ -27,7 +26,7 @@ from spatialmath import SE2, Polygon2, base
 from roboticstoolbox.mobile.Animations import VehicleAnimationBase, VehiclePolygon
 from roboticstoolbox.mobile.drivers import VehicleDriverBase
 from roboticstoolbox.mobile.workspace import WorkspaceLike, resolve_workspace
-from roboticstoolbox.tools.plot import isnotebook as _isnotebook
+from spatialmath.base import environment, isnotebook as _isnotebook
 from spatialmath.base import set_window_title
 from roboticstoolbox.tools.types import ArrayLike, NDArray
 
@@ -68,7 +67,7 @@ def _refresh_animation_frame(
         if (
             "inline" in backend
             or "matplotlib_inline" in backend
-            or sys.platform == "emscripten"
+            or environment() == "jupyterlite"
         ):
             try:
                 import importlib

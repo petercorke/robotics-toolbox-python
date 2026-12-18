@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import sys
 from typing import Any
 
 import matplotlib.colors as mcolors
@@ -11,6 +10,9 @@ from matplotlib.artist import Artist
 from matplotlib.cbook import normalize_kwargs
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
+
+# kept here so that ``roboticstoolbox.tools.plot.isnotebook`` still works
+from spatialmath.base import isnotebook  # noqa: F401
 
 
 #: the view of each plane, for ``view_init``, which is exact: in each the first named
@@ -371,36 +373,3 @@ def xplot(
     apply_block(block)
 
     return fig.get_axes()
-
-
-def isnotebook() -> bool:
-    """
-    Determine if code is being run from a Jupyter notebook or JupyterLite
-
-    ``isnotebook`` is True if running Jupyter notebook, JupyterLite, Google Colab, or
-    similar, else False
-
-    .. rubric:: References
-
-    - https://stackoverflow.com/questions/15411967/how-can-i-check-if-code-
-    is-executed-in-the-ipython-notebook/39662359#39662359
-    """
-    # Check if running in Pyodide/JupyterLite
-    if sys.platform == "emscripten":
-        return True
-
-    # Colab's shell is google.colab._shell.Shell, not a ZMQInteractiveShell
-    if "google.colab" in sys.modules:
-        return True
-
-    # Fall back to checking IPython shell type
-    try:
-        shell = get_ipython().__class__.__name__  # type: ignore[name-defined]
-        if shell == "ZMQInteractiveShell":
-            return True  # Jupyter notebook or qtconsole
-        elif shell == "TerminalInteractiveShell":
-            return False  # Terminal running IPython
-        else:
-            return False  # Other type (?)
-    except NameError:
-        return False  # Probably standard Python interpreter

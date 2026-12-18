@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import io
-import sys
 import time
 from typing import Any
 
@@ -19,7 +18,7 @@ import roboticstoolbox as rp
 from roboticstoolbox.backends.Connector import Connector
 from roboticstoolbox.backends.PyPlot.EllipsePlot import EllipsePlot, ShapePlot
 from roboticstoolbox.backends.PyPlot.RobotPlot import RobotPlot
-from roboticstoolbox.tools.plot import isnotebook as _isnotebook
+from spatialmath.base import environment, isnotebook as _isnotebook
 from roboticstoolbox.tools.plot import plane_view
 from roboticstoolbox.tools.types import ArrayLike
 
@@ -195,9 +194,7 @@ class PyPlot(Connector):
         self._widget_pending = False
         # JupyterLite and Colab do not update a display handle in place, so each
         # frame must replace the last one by clearing the cell output
-        self._inline_is_jl = (
-            sys.platform == "emscripten" or "google.colab" in sys.modules
-        )
+        self._inline_is_jl = environment() in ("jupyterlite", "colab")
 
         self.limits = limits
         if limits is not None:

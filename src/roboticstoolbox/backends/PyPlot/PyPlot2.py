@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import io
-import sys
 import time
 from typing import Any
 
@@ -18,7 +17,7 @@ from roboticstoolbox.backends.Connector import Connector
 from roboticstoolbox.backends.PyPlot.EllipsePlot import EllipsePlot
 from roboticstoolbox.backends.PyPlot.PyPlot import _isnotebook, _resolve_render_mode
 from roboticstoolbox.backends.PyPlot.RobotPlot2 import RobotPlot2
-from spatialmath.base import set_window_title
+from spatialmath.base import environment, set_window_title
 
 _mpl = False
 _ipy_display: Any = None
@@ -125,7 +124,7 @@ class PyPlot2(Connector):
         self.inline_dpi = inline_dpi
         self._inline_step_count = 0
         self._inline_display_handle = None
-        self._inline_is_jl = sys.platform == "emscripten"
+        self._inline_is_jl = environment() in ("jupyterlite", "colab")
 
         labels = ["X", "Y"]
 
