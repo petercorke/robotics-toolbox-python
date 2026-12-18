@@ -15,10 +15,7 @@ found by that line, not by its position) and is folded by default.
 * The `notebooks-sync-bootstrap` hook (from rvc-ecosystem, see below) regenerates the
   cell in every notebook.  **Never edit the cell in a notebook**, edit
   `_rtb_nb_bootstrap.py` and commit.
-* In the browser the cell installs `spatialmath-python` without its dependencies first,
-  because release 1.1.18 lists `pre-commit` as a runtime dependency, which conflicts
-  with the `packaging` built into Pyodide (rai-opensource/spatialmath-python#250).
-  Then it installs the toolbox with its dependencies.  In JupyterLite this goes through
+* In the browser the cell installs the toolbox with its dependencies.  In JupyterLite this goes through
   `piplite`, which looks in the site's own package index first, so the toolbox is the
   wheel that was built with the site and not the last release from PyPI (a plain
   `micropip.install` cannot see that index).  `docs/lite/browser_check/` checks it.
