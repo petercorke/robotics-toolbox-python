@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from functools import reduce
+
 # import sys
 import inspect
 import io
@@ -1421,7 +1423,9 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         else:
             raise TypeError("unknown argument")
 
-    def _find_ets(self, start: Any, end: Any, explored: Any, path: Any) -> ETS | None:
+    def _find_ets(
+        self, start: Any, end: Any, explored: Any, path: Any
+    ) -> list[ETS] | None:
         """
         Privade method which will recursively find the ETS of a path
         see ets()
@@ -1441,12 +1445,12 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
 
         # visit child nodes below start
         if toplevel:
-            path = link.ets
+            path = [link.ets]
 
         if link.children is not None:
             for child in link.children:
                 if child not in explored:
-                    p = self._find_ets(child, end, explored, path * child.ets)
+                    p = self._find_ets(child, end, explored, path + [child.ets])
                     if p is not None:
                         return p
 
@@ -1458,9 +1462,9 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             parent = link.parent  # go up one level toward the root
             if parent not in explored:
                 if path is None:
-                    p = self._find_ets(parent, end, explored, link.ets.inv())
+                    p = self._find_ets(parent, end, explored, [link.ets.inv()])
                 else:
-                    p = self._find_ets(parent, end, explored, path * link.ets.inv())
+                    p = self._find_ets(parent, end, explored, path + [link.ets.inv()])
                 if p is not None:
                     return p
 
@@ -1611,7 +1615,10 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         if link is end_link:
             ets = link.ets
         else:
-            ets = self._find_ets(link, end_link, explored, path=None)
+            # the pieces along the path, multiplied once, so that the joints of
+            # branches that are tried and abandoned are never combined
+            pieces = self._find_ets(link, end_link, explored, path=None)
+            ets = None if pieces is None else reduce(lambda a, b: a * b, pieces)
 
         if ets is None:
             raise ValueError(
