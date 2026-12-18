@@ -148,7 +148,7 @@ To reproduce locally:
 
 The traceback below says which package is the problem. If it is a
 conflict, install that package with deps=False in the Pyodide branch of
-docs/notebooks/_rtb_nb_bootstrap.py, as is done for spatialmath-python, then
+docs/notebooks/_rtb_nb_bootstrap.py (as was done for spatialmath-python 1.1.18), then
 run pre-commit run --all-files and commit the regenerated
 notebooks.
 

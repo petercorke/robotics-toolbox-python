@@ -9,9 +9,8 @@ Web Worker around it.
 
 A new dependency that cannot be installed in Pyodide (not pure Python, or with a
 requirement that conflicts with a package built into Pyodide) breaks the JupyterLite
-demo silently. An example is `spatialmath-python` 1.1.18 listing `pre-commit`, which
-needs `packaging>=26.3` where Pyodide has 24.2; the bootstrap installs it with
-`deps=False` for that reason. This check exists so that class of bug fails CI instead
+demo silently. An example was `spatialmath-python` 1.1.18 listing `pre-commit`, which
+needs `packaging>=26.3` where Pyodide has 24.2 (fixed in 1.1.19). This check exists so that class of bug fails CI instead
 of shipping: it runs the real `ensure_installed()` from
 `docs/notebooks/_rtb_nb_bootstrap.py` against the pure wheel, installs the
 dependencies for real, and confirms `import roboticstoolbox` works, a forward kinematics call
