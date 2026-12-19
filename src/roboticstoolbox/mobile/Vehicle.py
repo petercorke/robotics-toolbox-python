@@ -441,7 +441,13 @@ class VehicleBase(ABC):
         ulim = self.u_limited(u)
         return ulim
 
-    def limits_va(self, v: float, v_prev: list[float]) -> float:
+    @staticmethod
+    def _rate_limited(x: float, x_prev: float, rate_max: float, dt: float) -> float:
+        """Limit the change of ``x`` from ``x_prev`` in one time step to ``rate_max``"""
+        change = rate_max * dt
+        return float(np.clip(x, x_prev - change, x_prev + change))
+
+    def limits_va(self, v: float, v_prev: list[float], update: bool = True) -> float:
         """
         Apply velocity and acceleration limits (superclass)
 
@@ -449,6 +455,8 @@ class VehicleBase(ABC):
         :type v: float
         :param v_prev: previous velocity, reference to list
         :type v_prev: list with single element
+        :param update: store the allowed velocity in ``v_prev``, defaults to True
+        :type update: bool, optional
         :return: allowed velocity
         :rtype: float
 
@@ -458,20 +466,22 @@ class VehicleBase(ABC):
         .. note:: This function requires previous velocity, ``v_prev`` to enable
             acceleration limiting.  This is passed as a reference to a mutable value,
             a single-element list. This is reset to zero at the start of each simulation.
+
+        .. versionchanged:: 1.6.0
+            ``update`` is new.  ``deriv`` used to change ``v_prev`` by applying the
+            limits, so evaluating it changed the acceleration limit of later steps.
         """
-        # acceleration limit
+        # acceleration limit, relative to the velocity actually applied last time
         vp = v_prev[0]
         if self._accel_max is not None:
-            if (v - vp) / self._dt > self._accel_max:
-                v = vp + self._accel_max * self._dt
-            elif (v - vp) / self._dt < -self._accel_max:
-                v = vp - self._accel_max * self._dt
+            v = self._rate_limited(v, vp, self._accel_max, self._dt)
         # speed limit
         if self._speed_max is not None:
             v = np.clip(v, -self._speed_max, self._speed_max)
 
         # The next acceleration limit starts from the velocity actually applied.
-        v_prev[0] = v
+        if update:
+            v_prev[0] = v
         return v
 
     def polygon(self, q: ArrayLike) -> Polygon2:
@@ -499,7 +509,7 @@ class VehicleBase(ABC):
     def deriv(self, x: ArrayLike, u: ArrayLike, limits: bool = True) -> NDArray:
         pass
 
-    def u_limited(self, u: ArrayLike) -> NDArray:
+    def u_limited(self, u: ArrayLike, update: bool = True) -> NDArray:
         """
         Apply vehicle velocity, acceleration and steering limits (superclass)
 
@@ -1223,27 +1233,31 @@ class Bicycle(VehicleBase):
         theta = x[2]
 
         if limits:
-            u = self.u_limited(u)
+            u = self.u_limited(u, update=False)
         v = u[0]
         gamma = u[1]
 
         return v * np.r_[cos(theta), sin(theta), tan(gamma) / self.l]
 
-    def u_limited(self, u: ArrayLike) -> NDArray:
+    def u_limited(self, u: ArrayLike, update: bool = True) -> NDArray:
         r"""
         Apply vehicle velocity, acceleration and steering limits
 
         :param u: Desired vehicle inputs :math:`(v, \gamma)`
         :type u: array_like(2)
+        :param update: remember the speed that is applied, which is what the
+            acceleration limit is relative to, defaults to True.  Only :meth:`step`
+            should do this, and :meth:`deriv` does not.
+        :type update: bool, optional
         :return: Allowable vehicle inputs :math:`(v, \gamma)`
         :rtype: ndarray(2)
 
         Velocity and acceleration limits are applied to :math:`v` and
         steered wheel angle limits are applied to :math:`\gamma`.
         """
-        # limit speed and steer angle
+        # limit speed and acceleration, and steer angle
         ulim = np.array(u, dtype=float)
-        ulim[0] = self.limits_va(u[0], self._v_prev)
+        ulim[0] = self.limits_va(u[0], self._v_prev, update)
         ulim[1] = np.clip(u[1], -self._steer_max, self._steer_max)
 
         return ulim
@@ -1327,7 +1341,7 @@ class Unicycle(VehicleBase):
         .. seealso:: :meth:`f`
         """
         if limits:
-            u = self.u_limited(u)
+            u = self.u_limited(u, update=False)
         # unpack some variables
         theta = x[2]
         v = u[0]
@@ -1335,12 +1349,16 @@ class Unicycle(VehicleBase):
 
         return np.r_[v * cos(theta), v * sin(theta), omega]
 
-    def u_limited(self, u: ArrayLike) -> NDArray:
+    def u_limited(self, u: ArrayLike, update: bool = True) -> NDArray:
         r"""
         Apply vehicle velocity, acceleration and steering limits
 
         :param u: Desired vehicle inputs :math:`(v, \omega)`
         :type u: array_like(2)
+        :param update: remember the speed that is applied, which is what the
+            acceleration limit is relative to, defaults to True.  Only :meth:`step`
+            should do this, and :meth:`deriv` does not.
+        :type update: bool, optional
         :return: Allowable vehicle inputs :math:`(v, \omega)`
         :rtype: ndarray(2)
 
@@ -1350,7 +1368,7 @@ class Unicycle(VehicleBase):
 
         # limit speed and steer angle
         ulim = np.array(u, dtype=float)
-        ulim[0] = self.limits_va(u[0], self._v_prev)
+        ulim[0] = self.limits_va(u[0], self._v_prev, update)
         ulim[1] = np.maximum(-self._steer_max, np.minimum(self._steer_max, u[1]))
 
         return ulim
@@ -1406,12 +1424,16 @@ class DiffSteer(Unicycle):
         self._v_prev_L = [0]
         self._v_prev_R = [0]
 
-    def u_limited(self, u: ArrayLike) -> NDArray:
+    def u_limited(self, u: ArrayLike, update: bool = True) -> NDArray:
         r"""
         Apply vehicle velocity and acceleration limits
 
         :param u: Desired vehicle inputs :math:`(v_L, v_R)`
         :type u: array_like(2)
+        :param update: remember the speed that is applied, which is what the
+            acceleration limit is relative to, defaults to True.  Only :meth:`step`
+            should do this, and :meth:`deriv` does not.
+        :type update: bool, optional
         :return: Allowable vehicle inputs :math:`(v_L, v_R)`
         :rtype: ndarray(2)
 
@@ -1421,8 +1443,8 @@ class DiffSteer(Unicycle):
 
         # limit speed and acceleration of each wheel/track
         ulim = np.array(u, dtype=float)
-        ulim[0] = self.limits_va(u[0], self._v_prev_L)
-        ulim[1] = self.limits_va(u[1], self._v_prev_R)
+        ulim[0] = self.limits_va(u[0], self._v_prev_L, update)
+        ulim[1] = self.limits_va(u[1], self._v_prev_R, update)
 
         return ulim
 
@@ -1457,7 +1479,7 @@ class DiffSteer(Unicycle):
         .. seealso:: :meth:`f`
         """
         if limits:
-            u = self.u_limited(u)
+            u = self.u_limited(u, update=False)
         # unpack some variables
         theta = x[2]
         vleft = u[0]
@@ -1582,7 +1604,7 @@ class DiffSteerTrailer(Unicycle):
         .. seealso:: :meth:`f`
         """
         if limits:
-            u = self.u_limited(u)
+            u = self.u_limited(u, update=False)
         # unpack some variables
         theta = x[2]
         delta = x[3]
@@ -1637,7 +1659,18 @@ class VehicleTrailer(VehicleBase):
 
         The state of the system is :math:`(x, y, \theta, \delta_i, \cdots)` where
         :math:`(x,y)` is the position of the centre of vehicle, :math:`\theta` is the
-        heading angle, and :math:`\delta_i` is the hitch angle for the `i`-th trailer.
+        heading angle, and :math:`\delta_i` is the hitch angle for the `i`-th trailer,
+        which is :math:`\delta_0 = \phi_0 - \theta` and :math:`\delta_i = \phi_i -
+        \phi_{i-1}` for `i=1..m-1` where :math:`\phi_i` is the heading of the `i`-th
+        trailer, and there are :math:`m` trailers.  Each trailer is turned by its hitch
+        angle from the heading of the vehicle or trailer before it, so
+        :math:`\phi_i = \theta + \delta_0 + \cdots + \delta_i`.
+
+        .. versionchanged:: 1.6.0
+            The hitch angle is documented with the sign that the model uses,
+            :math:`\delta_0 = \phi_0 - \theta`, and the motion of the second and later
+            trailers is corrected, see :meth:`deriv`.
+
 
         .. seealso:: :class:`VehicleBase` :class:`Trailer`
         """
@@ -1898,55 +1931,61 @@ class VehicleTrailer(VehicleBase):
         Returns the time derivative of state (3+m) at the state ``x`` with left and
         right wheel speeds ``u``.
 
-        If the velocity of the lead vehicle is :math:`(\dot{x}_l, \dot{y}_l, \dot{\theta}_l)`
+        If the velocity of the lead vehicle (subscript :math:`l`) is :math:`(\dot{x}_l, \dot{y}_l, \dot{\theta}_l)`
         then the velocity of the hitch point is:
 
         .. math::
 
-            \dot{x}_h &= \dot{x}_l + \ell_1 \dot{theta}_l \sin \theta_l \\
-            \dot{y}_h &= \dot{y}_l - \ell_1 \dot{theta}_l \cos \theta_l \\
+            \dot{x}_h &= \dot{x}_l + \ell_1 \dot{\theta}_l \sin \theta_l \\
+            \dot{y}_h &= \dot{y}_l - \ell_1 \dot{\theta}_l \cos \theta_l \\
 
-        and the change of heading angle of the follower is:
+        then the angular velocity of the follower (subscript :math:`f`) is:
 
         .. math::
 
-            \dot{theta}_f = \frac{\dot{y}_h \cos(\theta_f - \delta_f) - \dot{x}_h \sin(\theta_f - \delta_f)}{\ell_2}
+            \dot{\theta}_f = \frac{\dot{y}_h \cos(\theta_f - \delta_f) - \dot{x}_h \sin(\theta_f - \delta_f)}{\ell_2}
 
         and the change of the hitch angle is
 
         .. math::
 
-            \dot{\delta} = \dot{theta}_f - \dot{theta}_l
+            \dot{\delta} = \dot{\theta}_f - \dot{\theta}_l
 
         If ``limits`` is True then speed and acceleration limits are applied to the
         wheel speeds ``u``.
+
+        .. versionchanged:: 1.6.0
+            With two or more trailers, the second and later trailers used the heading
+            of the vehicle, not that of the trailer before them, so their axles slid
+            sideways.  The first trailer was not affected.
 
         .. seealso:: :meth:`VehicleBas.f`
         """
         dx = self.vehicle.deriv(x[:3], u, limits)
 
         # velocity and orientation of vehicle/trailer before
-        xd = dx[0]
-        yd = dx[1]
-        thetad = dx[2]
-        theta = x[2]
+        xd = dx[0] # initial position of the lead vehicle/trailer in x-direction
+        yd = dx[1] # initial position of the lead vehicle/trailer in y-direction
+        theta = x[2] # initial orientation of the lead vehicle/trailer
+        thetad = dx[2] # initial yaw rate of the lead vehicle/trailer
 
         for trailer, delta in zip(self.trailers, x[3:]):
-            # hitch point velocity
+            # hitch point velocity is compute from lead vehicle and hitch angle delta
             hx = xd + trailer._L1 * thetad * sin(theta)
             hy = yd - trailer._L1 * thetad * cos(theta)
 
-            eta = theta + delta
-            etad = (hy * cos(eta) - hx * sin(eta)) / trailer._L2
-            deltad = etad - thetad  # hitch angle velocity
+            phi = theta + delta # orientation of the follower
+            phid = (hy * cos(phi) - hx * sin(phi)) / trailer._L2 # yaw rate of the follower
+            deltad = phid - thetad  # hitch angle velocity: follower yaw rate minus lead yaw rate
 
             # print(X[2], eta, etad)
             dx = np.concatenate((dx, [deltad]))  # append to derivative vector
 
             # compute velocity of trailer's rear axle midpoint
-            xd = hx + etad * trailer._L2 * sin(eta)
-            yd = hy - etad * trailer._L2 * cos(eta)
-            thetad = etad
+            xd = hx + phid * trailer._L2 * sin(phi)
+            yd = hy - phid * trailer._L2 * cos(phi)
+            thetad = phid
+            theta = phi  # the next trailer follows this one
 
         return dx
 
