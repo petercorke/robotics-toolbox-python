@@ -296,6 +296,27 @@ class TestTrajectory(unittest.TestCase):
         with self.assertRaises(TypeError):
             tr.ctraj(T0, T1, "hello")
 
+    def test_ctraj_honours_nonzero_time_origin(self):
+        T0 = SE3()
+        T1 = SE3(1, 0, 0)
+
+        trajectory = tr.ctraj(T0, T1, t=[5, 6])
+
+        nt.assert_array_almost_equal(trajectory[0].A, T0.A)
+        nt.assert_array_almost_equal(trajectory[-1].A, T1.A)
+
+    def test_ctraj_needs_two_time_samples(self):
+        with self.assertRaisesRegex(ValueError, "at least two"):
+            tr.ctraj(SE3(), SE3(1, 0, 0), t=[5])
+
+    def test_ctraj_needs_nonzero_time_span(self):
+        with self.assertRaisesRegex(ValueError, "non-zero duration"):
+            tr.ctraj(SE3(), SE3(1, 0, 0), t=[5, 5])
+
+    def test_ctraj_needs_finite_time_span(self):
+        with self.assertRaisesRegex(ValueError, "finite, non-zero duration"):
+            tr.ctraj(SE3(), SE3(1, 0, 0), t=[0, np.inf])
+
     def test_cmstraj(self):
         tr.cmstraj()
 
