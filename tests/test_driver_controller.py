@@ -405,3 +405,10 @@ def test_the_progress_only_goes_forward_and_starts_again_with_each_run():
 
     veh.init(animate=False)
     assert drv._progress == 0
+
+
+def test_goal_error_is_exported_from_the_package():
+    import roboticstoolbox as rtb
+    from roboticstoolbox.mobile import goal_error
+
+    assert rtb.goal_error is goal_error
