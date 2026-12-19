@@ -1648,10 +1648,31 @@ class VehicleTrailer(VehicleBase):
         else:
             self.trailers = trailers
 
+        # the vehicle gives its own initial state, the trailer angles start at zero
         if x0 is None:
-            x0 = np.zeros((3 + len(self.trailers),))
-        self._x0 = x0  # type: ignore[assignment]  # not made an array, see findings
+            x0 = np.r_[vehicle.x0, np.zeros(len(self.trailers))]
+        self._x0 = base.getvector(x0, 3 + len(self.trailers))
         self._verbose = verbose
+
+    @property
+    def x0(self) -> NDArray:
+        r"""
+        Get initial state of the vehicle and trailers
+
+        :return: state :math:`(x, y, \theta, \delta_i, \cdots)`
+        :rtype: ndarray(3+m) where `m` is the number of trailers
+
+        The state is set to this value at the beginning of each simulation run.
+
+        .. versionchanged:: 1.6.0
+            A run does not change it, each run starts from it.  It used to be the
+            state array itself, so a run started from the final state of the last.
+        """
+        return self._x0
+
+    @x0.setter
+    def x0(self, x0: ArrayLike) -> None:
+        self._x0 = base.getvector(x0, 3 + len(self.trailers))
 
     def __str__(self) -> str:
         """
@@ -1693,8 +1714,12 @@ class VehicleTrailer(VehicleBase):
         control: ControlLike | None = None,
         animate: bool = True,
     ) -> None:
-        self.vehicle.init(x0=x0, control=control, animate=animate)
-        self._x = self._x0
+        if x0 is not None:
+            x = base.getvector(x0, 3 + len(self.trailers))
+        else:
+            x = self._x0.copy()  # a copy, step() changes the state in place
+        self.vehicle.init(x0=x[:3], control=control, animate=animate)
+        self._x = x
         self._t = 0
         self._x_hist = []
 
