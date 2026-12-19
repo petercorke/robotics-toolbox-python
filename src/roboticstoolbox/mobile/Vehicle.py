@@ -1637,7 +1637,18 @@ class VehicleTrailer(VehicleBase):
 
         The state of the system is :math:`(x, y, \theta, \delta_i, \cdots)` where
         :math:`(x,y)` is the position of the centre of vehicle, :math:`\theta` is the
-        heading angle, and :math:`\delta_i` is the hitch angle for the `i`-th trailer.
+        heading angle, and :math:`\delta_i` is the hitch angle for the `i`-th trailer,
+        which is :math:`\delta_0 = \phi_0 - \theta` and :math:`\delta_i = \phi_i -
+        \phi_{i-1}` for `i=1..m-1` where :math:`\phi_i` is the heading of the `i`-th
+        trailer, and there are :math:`m` trailers.  Each trailer is turned by its hitch
+        angle from the heading of the vehicle or trailer before it, so
+        :math:`\phi_i = \theta + \delta_0 + \cdots + \delta_i`.
+
+        .. versionchanged:: 1.6.0
+            The hitch angle is documented with the sign that the model uses,
+            :math:`\delta_0 = \phi_0 - \theta`, and the motion of the second and later
+            trailers is corrected, see :meth:`deriv`.
+
 
         .. seealso:: :class:`VehicleBase` :class:`Trailer`
         """
@@ -1873,55 +1884,61 @@ class VehicleTrailer(VehicleBase):
         Returns the time derivative of state (3+m) at the state ``x`` with left and
         right wheel speeds ``u``.
 
-        If the velocity of the lead vehicle is :math:`(\dot{x}_l, \dot{y}_l, \dot{\theta}_l)`
+        If the velocity of the lead vehicle (subscript :math:`l`) is :math:`(\dot{x}_l, \dot{y}_l, \dot{\theta}_l)`
         then the velocity of the hitch point is:
 
         .. math::
 
-            \dot{x}_h &= \dot{x}_l + \ell_1 \dot{theta}_l \sin \theta_l \\
-            \dot{y}_h &= \dot{y}_l - \ell_1 \dot{theta}_l \cos \theta_l \\
+            \dot{x}_h &= \dot{x}_l + \ell_1 \dot{\theta}_l \sin \theta_l \\
+            \dot{y}_h &= \dot{y}_l - \ell_1 \dot{\theta}_l \cos \theta_l \\
 
-        and the change of heading angle of the follower is:
+        then the angular velocity of the follower (subscript :math:`f`) is:
 
         .. math::
 
-            \dot{theta}_f = \frac{\dot{y}_h \cos(\theta_f - \delta_f) - \dot{x}_h \sin(\theta_f - \delta_f)}{\ell_2}
+            \dot{\theta}_f = \frac{\dot{y}_h \cos(\theta_f - \delta_f) - \dot{x}_h \sin(\theta_f - \delta_f)}{\ell_2}
 
         and the change of the hitch angle is
 
         .. math::
 
-            \dot{\delta} = \dot{theta}_f - \dot{theta}_l
+            \dot{\delta} = \dot{\theta}_f - \dot{\theta}_l
 
         If ``limits`` is True then speed and acceleration limits are applied to the
         wheel speeds ``u``.
+
+        .. versionchanged:: 1.6.0
+            With two or more trailers, the second and later trailers used the heading
+            of the vehicle, not that of the trailer before them, so their axles slid
+            sideways.  The first trailer was not affected.
 
         .. seealso:: :meth:`VehicleBas.f`
         """
         dx = self.vehicle.deriv(x[:3], u, limits)
 
         # velocity and orientation of vehicle/trailer before
-        xd = dx[0]
-        yd = dx[1]
-        thetad = dx[2]
-        theta = x[2]
+        xd = dx[0] # initial position of the lead vehicle/trailer in x-direction
+        yd = dx[1] # initial position of the lead vehicle/trailer in y-direction
+        theta = x[2] # initial orientation of the lead vehicle/trailer
+        thetad = dx[2] # initial yaw rate of the lead vehicle/trailer
 
         for trailer, delta in zip(self.trailers, x[3:]):
-            # hitch point velocity
+            # hitch point velocity is compute from lead vehicle and hitch angle delta
             hx = xd + trailer._L1 * thetad * sin(theta)
             hy = yd - trailer._L1 * thetad * cos(theta)
 
-            eta = theta + delta
-            etad = (hy * cos(eta) - hx * sin(eta)) / trailer._L2
-            deltad = etad - thetad  # hitch angle velocity
+            phi = theta + delta # orientation of the follower
+            phid = (hy * cos(phi) - hx * sin(phi)) / trailer._L2 # yaw rate of the follower
+            deltad = phid - thetad  # hitch angle velocity: follower yaw rate minus lead yaw rate
 
             # print(X[2], eta, etad)
             dx = np.concatenate((dx, [deltad]))  # append to derivative vector
 
             # compute velocity of trailer's rear axle midpoint
-            xd = hx + etad * trailer._L2 * sin(eta)
-            yd = hy - etad * trailer._L2 * cos(eta)
-            thetad = etad
+            xd = hx + phid * trailer._L2 * sin(phi)
+            yd = hy - phid * trailer._L2 * cos(phi)
+            thetad = phid
+            theta = phi  # the next trailer follows this one
 
         return dx
 
