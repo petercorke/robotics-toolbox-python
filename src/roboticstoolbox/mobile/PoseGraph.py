@@ -662,7 +662,7 @@ class PoseGraph:
 
         .. seealso:: :meth:`linearize_and_solve` :meth:`plot`
         """
-        if any(v.type == "landmark" for v in self._vertices):
+        if any(v.type == "landmark" for v in cast(list[PGVertex], list(self.graph))):
             raise NotImplementedError("optimize does not support landmark vertices")
 
         for old, new in (("vopt", "vertex_style"), ("eopt", "edge_style")):
@@ -795,7 +795,7 @@ class PoseGraph:
         deltax = scipy.sparse.linalg.spsolve(SH, b)  # SH \ b
 
         # split the increments in nice 3x1 vectors and sum them up to the original matrix
-        for vertex in self._vertices:
+        for vertex in cast(list[PGVertex], list(g)):
             i = vertex.index * 3
             coord = cast(NDArray, vertex.coord)
             coord += deltax[i : i + 3]
