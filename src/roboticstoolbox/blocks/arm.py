@@ -67,14 +67,15 @@ class FKine(FunctionBlock):
     inlabels = ("q",)
     outlabels = ("T",)
 
-    def __init__(self, robot: Any = None, args: Any = {}, **blockargs: Any) -> None:
+    def __init__(
+        self, robot: Any = None, args: dict[str, Any] | None = None, **blockargs: Any
+    ) -> None:
         """
         :param ``*inputs``: Optional incoming connections
         :type ``*inputs``: Block or Plug
         :param robot: Robot model, defaults to None
         :type robot: Robot subclass, optional
-        :param args: Options for fkine, defaults to {}
-        :type args: dict, optional
+        :param args: Options for fkine, defaults to a new empty dictionary
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """
@@ -85,7 +86,7 @@ class FKine(FunctionBlock):
         # self.type = "forward-kinematics"
 
         self.robot = robot
-        self.args = args
+        self.args = {} if args is None else args
         self.add_param("robot", when="never")  # fixes the ports
         self.add_param("args", coerce=False)
 
@@ -146,7 +147,7 @@ class IKine(FunctionBlock):
         q0: Any = None,
         useprevious: bool = True,
         ik: Any = None,
-        args: Any = {},
+        args: dict[str, Any] | None = None,
         seed: Any = None,
         **blockargs: Any,
     ) -> None:
@@ -159,8 +160,7 @@ class IKine(FunctionBlock):
         :type useprevious: bool, optional
         :param ik: Specify an IK function, defaults to "LM"
         :type ik: str
-        :param args: Options passed to IK function
-        :type args: dict
+        :param args: Options for the IK function, defaults to a new empty dictionary
         :param seed: random seed for solution
         :type seed: int
         :param blockargs: |BlockOptions|
@@ -179,7 +179,7 @@ class IKine(FunctionBlock):
         if ik is None:
             ik = robot.ikine_LM
         self.ik = ik
-        self.args = args
+        self.args = {} if args is None else args
         # the seed argument used to be ignored, which left it at 0
         self.seed = 0 if seed is None else seed
         self.add_param("robot", when="never")  # fixes the ports
