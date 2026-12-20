@@ -336,7 +336,11 @@ class PRMPlanner(PlannerBase):
         vgoal, _ = self.graph.closest(self.goal)
 
         # find A* path through the roadmap
-        out = self.graph.path_Astar(vstart, vgoal)
+        out = (
+            self.graph.path_Astar(vstart, vgoal)
+            if vstart is not None and vgoal is not None
+            else None
+        )
         if out is None:
             raise NoPathError("no path found through the roadmap")
         path = [v.coord for v in out[0]]

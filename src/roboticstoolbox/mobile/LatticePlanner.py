@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -9,7 +9,7 @@ from spatialmath import SE2
 
 from spatialmath.base.types import ArrayLike3
 from roboticstoolbox.mobile.PlannerBase import NoPathError, PlannerBase
-from roboticstoolbox.tools.types import NDArray
+from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 
 def make_arc(dir: str, radius: float = 1, npoints: int = 20) -> NDArray:
@@ -38,6 +38,8 @@ arcs: dict[str, NDArray] = {}
 
 
 class LatticeVertex(Vertex):
+    coord: NDArray
+
     def __init__(
         self,
         move: str | None = None,
@@ -242,11 +244,11 @@ class LatticePlanner(PlannerBase):
                         if verbose:
                             print("    is occupied")
                         continue
-                    vclose, d = self.graph.closest(xyt)
+                    vclose, d = self._closest(xyt)
 
-                    if d > 0.01:
+                    if vclose is None or d > 0.01:
                         # vertex does not already exists
-                        vnew = LatticeVertex(move, newpose, name=vertex.name + move)
+                        vnew = LatticeVertex(move, newpose, name=f"{vertex.name}{move}")
 
                         # ix = int(xyt[0])
                         # iy = int(xyt[1])
@@ -316,26 +318,36 @@ class LatticePlanner(PlannerBase):
         .. seealso:: :meth:`plan`
         """
 
-        vs, ds = self.graph.closest(start)
-        if ds > 0.001:
+        vs, ds = self._closest(start)
+        if vs is None or ds > 0.001:
             raise ValueError("start configuration is not in the lattice")
-        vg, dg = self.graph.closest(goal)
-        if dg > 0.001:
+        vg, dg = self._closest(goal)
+        if vg is None or dg > 0.001:
             raise ValueError("goal configuration is not in the lattice")
 
-        try:
-            path, cost, _ = self.graph.path_Astar(vs, vg, verbose=False)
-        except TypeError:
-            raise NoPathError("no path found through the lattice") from None
+        out = self.graph.path_Astar(vs, vg, verbose=False)
+        if out is None:
+            raise NoPathError("no path found through the lattice")
+        path = cast(list[LatticeVertex], out[0])
+        cost = out[1]
 
         segments = []
         edges = []
         for p, n in zip(path[:-1], path[1:]):
-            e = p.edgeto(n)
+            e = self._edge(p, n)
             edges.append(e)
             segments.append(e.move)
 
         return np.array([p.coord for p in path]), LatticeStatus(cost, segments, edges)
+
+    def _closest(self, coord: ArrayLike) -> tuple[LatticeVertex | None, float]:
+        """The vertex closest to a configuration, and its distance"""
+        vertex, d = self.graph.closest(coord)
+        return cast("LatticeVertex | None", vertex), d
+
+    def _edge(self, v1: Vertex, v2: Vertex) -> LatticeEdge:
+        """The edge from one vertex to another"""
+        return cast(LatticeEdge, v1.edgeto(v2))
 
     def plot(  # type: ignore[override]
         self, path: NDArray | None = None, **kwargs: Any
@@ -344,22 +356,23 @@ class LatticePlanner(PlannerBase):
 
         if kwargs.get("configspace", False):
             # 3D plot
-            for k, vertex in enumerate(self.graph):
+            for k, vertex in enumerate(cast(list[LatticeVertex], list(self.graph))):
                 # for every node
                 # if k == 0:
                 #     plt.plot(vertex.coord[0], vertex.coord[1], vertex.coord[2], 'k>', markersize=10)
                 # else:
                 plt.plot(vertex.coord[0], vertex.coord[1], vertex.coord[2], "bo")
 
-            for edge in self.graph.edges():
+            for edge in cast(list[LatticeEdge], self.graph.edges()):
                 edge.plot(color="k", **kwargs)
 
             if path is not None:
                 for p, n in zip(path[:-1], path[1:]):
                     # turn coordinaets back into vertices
-                    vp, _ = self.graph.closest(p)
-                    vn, _ = self.graph.closest(n)
-                    e = vp.edgeto(vn)
+                    vp, _ = self._closest(p)
+                    vn, _ = self._closest(n)
+                    assert vp is not None and vn is not None  # nosec B101
+                    e = self._edge(vp, vn)
 
                     # e.plot(color='b', linewidth=4)
 
@@ -367,22 +380,23 @@ class LatticePlanner(PlannerBase):
                     e.plot(color="yellow", linewidth=3, dashes=(4, 4))
         else:
             # 2D plot
-            for k, vertex in enumerate(self.graph):
+            for k, vertex in enumerate(cast(list[LatticeVertex], list(self.graph))):
                 # for every node
                 # if k == 0:
                 #     plt.plot(vertex.coord[0], vertex.coord[1], 'k>', markersize=10)
                 # else:
                 plt.plot(vertex.coord[0], vertex.coord[1], "bo")
 
-            for edge in self.graph.edges():
+            for edge in cast(list[LatticeEdge], self.graph.edges()):
                 edge.plot(color="k")
 
             if path is not None:
                 for p, n in zip(path[:-1], path[1:]):
                     # turn coordinaets back into vertices
-                    vp, _ = self.graph.closest(p)
-                    vn, _ = self.graph.closest(n)
-                    e = vp.edgeto(vn)
+                    vp, _ = self._closest(p)
+                    vn, _ = self._closest(n)
+                    assert vp is not None and vn is not None  # nosec B101
+                    e = self._edge(vp, vn)
 
                     # e.plot(color='b', linewidth=4)
 

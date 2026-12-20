@@ -9,22 +9,28 @@
 
 from __future__ import annotations
 
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import matplotlib.pyplot as plt
 from roboticstoolbox.tools.plot import apply_block
 
 # import rvcprint
 import numpy as np
-from pgraph import DGraph
+from pgraph import DGraph, Vertex
 from spatialmath import Polygon2
 
 from spatialmath.base.types import ArrayLike3
 from roboticstoolbox.mobile.DubinsPlanner import DubinsPlanner
 from roboticstoolbox.mobile.OccGrid import PolygonMap
-from roboticstoolbox.mobile.PlannerBase import PlannerBase
+from roboticstoolbox.mobile.PlannerBase import NoPathError, PlannerBase
 from roboticstoolbox.mobile.Vehicle import VehicleBase
 from roboticstoolbox.tools.types import NDArray
+
+
+class _RRTVertex(Vertex):
+    """The vertices of the tree, which each have the path from the vertex they join"""
+
+    path: NDArray | None
 
 
 class RRTStatus(NamedTuple):
@@ -181,7 +187,7 @@ class RRTPlanner(PlannerBase):
         # self.goal = np.r_[goal]
         self.random_init()
 
-        v = self.g.add_vertex(coord=goal)
+        v = cast(_RRTVertex, self.g.add_vertex(coord=goal))
         v.path = None
 
         animating = self.animation_start(
@@ -200,7 +206,7 @@ class RRTPlanner(PlannerBase):
 
             vnearest, d = self.g.closest(random_point)
 
-            if d > 6:
+            if vnearest is None or d > 6:
                 continue
             path, pstatus = self.dubins.query(random_point, vnearest.coord)
             if path is None:
@@ -225,7 +231,7 @@ class RRTPlanner(PlannerBase):
             self.progress_next()
 
             # add new vertex to graph
-            vnew = self.g.add_vertex(random_point)
+            vnew = cast(_RRTVertex, self.g.add_vertex(random_point))
             self.g.add_edge(vnew, vnearest, cost=pstatus.length)
             vnew.path = path
 
@@ -268,11 +274,14 @@ class RRTPlanner(PlannerBase):
         assert self.start is not None  # nosec B101: narrows the type for mypy
         vstart, d = self.g.closest(self.start)
 
-        vpath, cost, _ = self.g.path_UCS(vstart, self.g[0])
+        out = self.g.path_UCS(vstart, self.g[0]) if vstart is not None else None
+        if out is None:
+            raise NoPathError("no path found through the tree")
+        vpath, cost, _ = out
 
         # stack the Dubins path segments
         path = np.empty((0, 3))
-        for vertex in vpath:
+        for vertex in cast(list[_RRTVertex], vpath):
             if vertex.path is not None:
                 path = np.vstack((path, vertex.path))
 
