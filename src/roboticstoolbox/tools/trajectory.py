@@ -734,10 +734,12 @@ class TrapezoidalProfile:
         self._T = T
 
     @overload
-    def __call__(self, t: float) -> tuple[float, float, float]: ...
+    def __call__(self, t: float) -> tuple[float, float, float]:
+        ...
 
     @overload
-    def __call__(self, t: ArrayLike) -> tuple[NDArray, NDArray, NDArray]: ...
+    def __call__(self, t: ArrayLike) -> tuple[NDArray, NDArray, NDArray]:
+        ...
 
     def __call__(self, t: Any) -> Any:
         """
@@ -1105,6 +1107,7 @@ def mstraj(
     qd0: ArrayLike | None = None,
     qdf: ArrayLike | None = None,
     verbose: bool = False,
+    segtime: Callable[[NDArray], float] | None = None,
 ) -> Trajectory:
     """
     Multi-segment multi-axis trajectory
@@ -1117,9 +1120,9 @@ def mstraj(
     :type tacc: float
     :param qdmax: maximum speed, defaults to None
     :type qdmax: array_like(n) or float, optional
-    :param tsegment: maximum time of each motion segment (seconds), defaults
-        to None
-    :type tsegment: array_like, optional
+    :param tsegment: time of each motion segment (seconds), a scalar if all
+        segments take the same time, defaults to None
+    :type tsegment: float or array_like(m), optional
     :param q0: initial coordinates, defaults to first row of viapoints
     :type q0: array_like(n), optional
     :param qd0: initial velocity, defaults to zero
@@ -1128,6 +1131,9 @@ def mstraj(
     :type qdf: array_like(n), optional
     :param verbose: print debug information, defaults to False
     :type verbose: bool, optional
+    :param segtime: function that gives the time of a segment from the
+        displacement ``dq`` of its axes, defaults to None
+    :type segtime: callable, optional
     :return: trajectory
     :rtype: :class:`Trajectory` instance
 
@@ -1143,7 +1149,7 @@ def mstraj(
     - All joints arrive at each via point at the same time, ie. the motion is
       coordinated across axes
 
-    The time of the segments can be specified in two different ways:
+    The time of the segments can be specified in three different ways:
 
     #. In terms of segment time where ``tsegment`` is an array of segment times
        which is the number of via points minus one::
@@ -1155,6 +1161,14 @@ def mstraj(
        per axis::
 
             traj = mstraj(viapoints, dt, tacc, qdmax=SPEED)
+
+    #. Computed by a function from the distance to move, ``segtime`` is called
+       with the displacement of each axis over the segment, an N-vector, and
+       returns the time for the segment in seconds::
+
+            traj = mstraj(viapoints, dt, tacc, segtime=lambda dq: np.linalg.norm(dq) / 2)
+
+    Exactly one of ``qdmax``, ``tsegment`` and ``segtime`` must be given.
 
     The returned :class:`Trajectory` has attributes:
 
@@ -1168,7 +1182,10 @@ def mstraj(
         - ``via`` the passed set of via points (excluding the initial row if
           ``q0`` is omitted)
 
-    Trajectory arrays have one row per time step and one column per axis.
+    Trajectory arrays have one row per time step and one column per axis.  The
+    first row is the initial coordinates, at time ``t=0``, and the path is first
+    order continuous: position and, if ``tacc`` is greater than zero, velocity
+    have no jumps.
 
     .. note::
 
@@ -1188,6 +1205,12 @@ def mstraj(
           the sampled acceleration is zero within each linear segment.
         - The returned trajectory also has ``arrive``, ``info`` and ``via``.
 
+    .. versionchanged:: 1.6.0
+        The first row of the trajectory is now the initial coordinates, at
+        ``t=0``.  It was the first sample after them, one time step in, so a
+        trajectory is one row longer than it was, and ``t`` is the time of each
+        row.  ``segtime`` is new, and ``tsegment`` can be a scalar.
+
     .. rubric:: References
 
     - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
@@ -1206,25 +1229,24 @@ def mstraj(
         if not viapoints.shape[1] == len(q0v):
             raise ValueError("WP and Q0 must have same number of columns")
 
-    ns, nj = viapoints.shape
-    tseg_given: NDArray | None = None if tsegment is None else getvector(tsegment)
+    ns, nj = viapoints.shape  # number of segments, number of axes
+
+    # exactly one way of finding the time of a segment
+    if sum(x is not None for x in (qdmax, tsegment, segtime)) != 1:
+        raise ValueError("exactly one of qdmax, tsegment or segtime must be given")
+
+    tseg_given: NDArray | None = None
+    if tsegment is not None:
+        if isinstance(tsegment, (int, float)):
+            # a scalar is the time of every segment
+            tseg_given = np.tile(float(tsegment), (ns,))
+        else:
+            tseg_given = getvector(tsegment)
+            if not len(tseg_given) == ns:
+                raise ValueError("Length of TSEG does not match number of viapoints")
+
     qdmax_v: NDArray | None = None
-
-    if qdmax is not None and tsegment is not None:
-        raise ValueError("cannot specify both qdmax and tsegment")
-
-    if qdmax is None:
-        if tseg_given is None:
-            raise ValueError("tsegment must be given if qdmax is not")
-
-        if not len(tseg_given) == ns:
-            raise ValueError("Length of TSEG does not match number of viapoints")
-
-    if tseg_given is None:
-        # This is unreachable, left just in case
-        if qdmax is None:  # pragma nocover
-            raise ValueError("qdmax must be given if tsegment is not")
-
+    if qdmax is not None:
         if isinstance(qdmax, (int, float)):
             # if qdmax is a scalar assume all axes have the same speed
             qdmax_v = np.tile(qdmax, (nj,))
@@ -1262,9 +1284,12 @@ def mstraj(
 
     clock: float = 0  # keep track of time
     arrive = np.zeros((ns,))  # record planned time of arrival at via points
-    q_parts = []
-    qd_parts = []
-    qdd_parts = []
+    # the trajectory starts at the initial coordinates at t=0; every blend and
+    # linear step that follows is a later sample, so a blend drops its first row,
+    # which is the last row of what came before it
+    q_parts = [q0v[np.newaxis, :]]
+    qd_parts = [qd0v[np.newaxis, :]]
+    qdd_parts = [np.zeros((1, nj))]
     infolist = []
     mstraj_info = namedtuple("mstraj_info", "slowest segtime clock")
 
@@ -1331,6 +1356,12 @@ def mstraj(
         elif tseg_given is not None:
             # segment time specified, use that
             tseg = tseg_given[seg]
+            slowest = math.nan
+
+        else:
+            # the user's function gives the segment time from the distance to move
+            assert segtime is not None  # nosec B101: narrows the type for mypy
+            tseg = float(segtime(dq))
             slowest = math.nan
 
         infolist.append(mstraj_info(slowest, tseg, clock))

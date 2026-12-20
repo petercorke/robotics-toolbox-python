@@ -110,7 +110,6 @@ class TestTrajectory(unittest.TestCase):
                     )
 
     def test_quintic(self):
-
         s1 = 1
         s2 = 2
         # no boundary conditions
@@ -184,7 +183,6 @@ class TestTrajectory(unittest.TestCase):
         t.plot()
 
     def test_trapezoidal(self):
-
         s1 = 1.0
         s2 = 2.0
 
@@ -252,7 +250,6 @@ class TestTrajectory(unittest.TestCase):
         t.plot()
 
     def test_plot(self):
-
         # 6 joints is special
         q1 = np.r_[1, 2, 3, 4, 5, 6]
         q2 = -q1
@@ -704,15 +701,17 @@ class TestTrajectory(unittest.TestCase):
             tr.jtraj(q1, q2, t, qd0=[1, 1])
 
     def test_mstraj(self):
-
         via = np.array([[4, 1], [4, 4], [5, 2], [2, 5]])
 
         # Test with QDMAX
         out = tr.mstraj(via, dt=1, tacc=1, qdmax=[2, 1], q0=[4, 1])
 
         # expected_out = mstraj(via, [ 2 1 ],[],[4 1],1,1,1);
+        # The first row is the start, then the rows of the MATLAB Toolbox, which has no
+        # start row and here gets the start as its first row from q0 being via[0].
         expected_out = np.array(
             [
+                [4.0000, 1.0000],
                 [4.0000, 1.0000],
                 [4.0000, 1.7500],
                 [4.0000, 2.5000],
@@ -732,6 +731,7 @@ class TestTrajectory(unittest.TestCase):
         out = tr.mstraj(via, dt=1, tacc=1, tsegment=[2, 1, 3, 4], q0=[4, 1])
         expected_out = np.array(
             [
+                [4.0000, 1.0000],
                 [4.0000, 1.0000],
                 [4.0000, 4.0000],
                 [4.3333, 3.3333],
@@ -781,12 +781,17 @@ class TestTrajectory(unittest.TestCase):
         via = np.array([[0.0, 0.0], [1.0, 2.0], [3.0, 0.0]])
         out = tr.mstraj(via, dt=0.1, tacc=0, tsegment=[1.0, 2.0])
 
-        self.assertEqual(out.q.shape, (30, 2))
+        # the start, then 10 steps to the first via point and 20 to the second
+        self.assertEqual(out.q.shape, (31, 2))
         self.assertEqual(out.qd.shape, out.q.shape)
         self.assertEqual(out.qdd.shape, out.q.shape)
         self.assertTrue(out.istime)
-        nt.assert_allclose(out.qd[:10], np.tile([1.0, 2.0], (10, 1)))
-        nt.assert_allclose(out.qd[10:], np.tile([1.0, -1.0], (20, 1)))
+        nt.assert_allclose(out.q[0], via[0])
+        nt.assert_allclose(out.q[10], via[1])
+        nt.assert_allclose(out.q[30], via[2])
+        nt.assert_allclose(out.qd[0], [0.0, 0.0])
+        nt.assert_allclose(out.qd[1:11], np.tile([1.0, 2.0], (10, 1)))
+        nt.assert_allclose(out.qd[11:], np.tile([1.0, -1.0], (20, 1)))
         nt.assert_array_equal(out.qdd, np.zeros_like(out.q))
 
     def test_mstraj_derivatives_with_blends(self):
