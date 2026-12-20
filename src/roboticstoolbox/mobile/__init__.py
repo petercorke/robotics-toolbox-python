@@ -58,6 +58,7 @@ __all__ = [
     "VehicleDriverBase",
     "RandomPath",
     "PurePursuit",
+    "goal_error",
     "LandmarkMap",
     "SensorBase",
     "RangeBearingSensor",
