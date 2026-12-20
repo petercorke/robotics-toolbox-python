@@ -27,7 +27,15 @@ The motion model of a vehicle says how its configuration changes with its speed 
     ~roboticstoolbox.mobile.Unicycle
     ~roboticstoolbox.mobile.DiffSteer
 
-A vehicle can be shown moving, by a marker, a polygon or an image, see :doc:`mobile-vehicle-animation`.
+Any type of vehicle can tow one or more trailers, which are described in :doc:`mobile-trailer`.
+
+.. autosummary::
+    :nosignatures:
+
+    ~roboticstoolbox.mobile.VehicleTrailer
+    ~roboticstoolbox.mobile.Trailer
+
+A vehicle or trailer can be shown moving, by a marker, a polygon or an image, see :doc:`mobile-vehicle-animation`.
 
 .. autosummary::
     :nosignatures:
@@ -38,13 +46,14 @@ A vehicle can be shown moving, by a marker, a polygon or an image, see :doc:`mob
 
 .. rubric:: Drivers
 
-A driver is an agent that makes a vehicle move around, which is useful for testing, see :doc:`mobile-drivers`.
+A driver is an agent that makes a vehicle move around, which is useful for testing, see :doc:`mobile-drivers`.  Its controller, which turns a goal point into speed and steering, can be replaced by your own function.
 
 .. autosummary::
     :nosignatures:
 
     ~roboticstoolbox.mobile.drivers.RandomPath
     ~roboticstoolbox.mobile.drivers.PurePursuit
+    ~roboticstoolbox.mobile.drivers.goal_error
 
 .. rubric:: Maps and sensors
 

@@ -248,7 +248,7 @@ class VehiclePolygon(VehicleAnimationBase):
             format string such as ``"ro"``, defaults to None (no marker)
         :type origin_style: dict or str, optional
         :param hitch_style: if given, and this is the animation of a
-            :class:`~roboticstoolbox.mobile.Vehicle.Trailer`, the hitch to the
+            :class:`~roboticstoolbox.mobile.Trailer`, the hitch to the
             preceding vehicle is drawn with these :class:`~matplotlib.lines.Line2D`
             options, defaults to None (no hitch)
         :type hitch_style: dict, optional
@@ -333,7 +333,7 @@ class VehiclePolygon(VehicleAnimationBase):
         vehicle.
 
         If ``hitch_style`` is given and the animation is used for a trailer in a
-        :class:`~roboticstoolbox.mobile.Vehicle.VehicleTrailer`, the hitch is drawn:
+        :class:`~roboticstoolbox.mobile.VehicleTrailer`, the hitch is drawn:
         a line from the origin of the preceding vehicle back to the hitch point, a
         line from the hitch point to the origin of the trailer, and a hollow circle
         at the hitch point, all in black by default.  ``hitch_style`` is a dict of
