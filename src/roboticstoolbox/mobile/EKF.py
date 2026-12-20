@@ -10,7 +10,12 @@ import warnings
 from typing import Any, NamedTuple
 
 import matplotlib.pyplot as plt
-from roboticstoolbox.tools.plot import _merge_style, apply_block
+from roboticstoolbox.tools.plot import (
+    _check_animation_output,
+    _merge_style,
+    _render_animation,
+    apply_block,
+)
 import numpy as np
 from matplotlib import animation
 from matplotlib.lines import Line2D
@@ -748,6 +753,7 @@ class EKF:
             :meth:`run_animation`
         """
 
+        _check_animation_output(format, file)
         fig, ax = plt.subplots()
 
         def init() -> None:
@@ -773,39 +779,7 @@ class EKF:
             repeat=False,
         )
 
-        ret = None
-        if format == "html":
-            ret = anim.to_html5_video()  # convert to embeddable HTML5 animation
-        elif format == "jshtml":
-            ret = anim.to_jshtml()  # convert to embeddable Javascript/HTML animation
-        elif format == "gif":
-            if file is None:
-                raise ValueError("file is required for gif format")
-            anim.save(
-                file,
-                writer=animation.PillowWriter(fps=1 / self.robot.dt),  # type: ignore[arg-type]
-            )  # convert to GIF
-            ret = None
-        elif format == "mp4":
-            if file is None:
-                raise ValueError("file is required for mp4 format")
-            anim.save(
-                file,
-                writer=animation.FFMpegWriter(fps=1 / self.robot.dt),  # type: ignore[arg-type]
-            )  # convert to mp4/H264
-            ret = None
-        elif format == None:
-            # return the anim object
-            return anim
-        else:
-            raise ValueError("unknown format")
-
-        if ret is not None and file is not None:
-            with open(file, "w") as f:
-                f.write(ret)
-            ret = None
-        plt.close(fig)
-        return ret
+        return _render_animation(anim, fig, format, file, self.robot.dt)
 
     def step(self, pause: bool = False) -> None:
         """

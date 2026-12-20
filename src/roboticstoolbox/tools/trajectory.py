@@ -1052,6 +1052,11 @@ def ctraj(
         - Orientation interpolation is performed using unit-quaternion
           interpolation.
 
+    .. versionchanged:: 1.5.1
+        A time vector is normalized over its full range, so a non-zero time
+        origin is supported. A time vector with fewer than two samples or a
+        zero or non-finite duration raises ``ValueError``.
+
     .. rubric:: References
 
     - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
@@ -1064,7 +1069,13 @@ def ctraj(
         sv = trapezoidal(0, 1, t).s
     elif t is not None and isvector(t):
         tv = getvector(t)
-        tv = tv / np.max(tv)
+        if len(tv) < 2:
+            raise ValueError("a trajectory needs at least two time samples")
+        tmin = np.min(tv)
+        duration = np.max(tv) - tmin
+        if not np.isfinite(duration) or duration == 0:
+            raise ValueError("time vector must span a finite, non-zero duration")
+        tv = (tv - tmin) / duration
         # Preserve sampling of the zero-origin profile, including unordered samples.
         sv = trapezoidal_func(0, 1, float(np.max(tv)))(tv)[0]
     elif s is not None and isvector(s):

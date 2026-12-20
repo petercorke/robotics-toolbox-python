@@ -6,8 +6,10 @@ from typing import Any
 import matplotlib.colors as mcolors
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib import animation
 from matplotlib.artist import Artist
 from matplotlib.cbook import normalize_kwargs
+from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 
@@ -373,3 +375,66 @@ def xplot(
     apply_block(block)
 
     return fig.get_axes()
+
+
+_ANIMATION_FORMATS = (None, "html", "jshtml", "gif", "mp4")
+
+
+def _check_animation_output(format: str | None, file: str | None) -> None:
+    """
+    Check the output format of an animation, before the work of making it
+
+    :param format: ``None``, ``"html"``, ``"jshtml"``, ``"gif"`` or ``"mp4"``
+    :param file: file name, required for ``"gif"`` and ``"mp4"``
+    :raises ValueError: unknown format, or a format that needs a file name
+    """
+    if format not in _ANIMATION_FORMATS:
+        raise ValueError("unknown format")
+    if format in ("gif", "mp4") and file is None:
+        raise ValueError(f"file is required for {format} format, give a file name")
+
+
+def _render_animation(
+    anim: animation.FuncAnimation,
+    fig: Any,
+    format: str | None,
+    file: str | None,
+    dt: float,
+) -> animation.FuncAnimation | str | None:
+    """
+    Convert an animation to a video, as used by ``run_animation`` and ``animate``
+
+    :param anim: the animation
+    :param fig: the figure of the animation, closed after a video is made, so that a
+        notebook does not show it again
+    :param format: ``None`` to return ``anim``, ``"html"`` for an HTML5 video,
+        ``"jshtml"`` for a JavaScript and HTML video, ``"gif"`` or ``"mp4"``
+    :param file: file name for the video, ``None`` to return the HTML as a string
+    :param dt: time step in seconds, which sets the frame rate
+    :return: ``anim`` for ``format=None``, the HTML if ``file`` is None, otherwise
+        None
+    :raises ValueError: unknown format, or a format that needs a file name
+
+    ``"html"`` needs ``ffmpeg``.  Check the arguments first with
+    :func:`_check_animation_output`, which does not need the animation.
+    """
+    _check_animation_output(format, file)
+    if format is None:
+        return anim  # the caller keeps the figure for it
+
+    ret = None
+    if format == "html":
+        ret = anim.to_html5_video()  # convert to embeddable HTML5 animation
+    elif format == "jshtml":
+        ret = anim.to_jshtml()  # convert to embeddable Javascript/HTML animation
+    elif format == "gif":
+        anim.save(file, writer=animation.PillowWriter(fps=1 / dt))  # type: ignore[arg-type]
+    elif format == "mp4":
+        anim.save(file, writer=animation.FFMpegWriter(fps=1 / dt))  # type: ignore[arg-type]
+    if ret is not None and file is not None:
+        with open(file, "w") as f:
+            f.write(ret)
+        ret = None
+    if isinstance(fig, Figure):
+        plt.close(fig)
+    return ret
