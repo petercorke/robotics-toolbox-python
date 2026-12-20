@@ -46,6 +46,11 @@ class PGVertex(pgraph.Vertex):
     :param kwargs: options passed to :class:`pgraph.Vertex`
     """
 
+    # the lidar scan, only present if the graph was loaded with lidar=True
+    range: NDArray
+    theta: NDArray
+    time: float
+
     def __init__(self, type: str, index: int, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.type = type
@@ -91,8 +96,8 @@ class PGEdge(pgraph.Edge):
         #  A:	 d e_k(x) / d(x_i)
         #  B:	 d e_k(x) / d(x_j)
         v = self.endpoints
-        v_i = v[0].coord
-        v_j = v[1].coord
+        v_i = cast(NDArray, v[0].coord)
+        v_j = cast(NDArray, v[1].coord)
         z_ij = self.mean
 
         # compute the homoeneous transforms of the previous solutions
@@ -461,7 +466,7 @@ class PoseGraph:
             landmark, as stored in the graph so that it reflects any optimization
         :rtype: ndarray(3) or ndarray(2)
         """
-        return self._vertex(i).coord
+        return cast(NDArray, self._vertex(i).coord)
 
     def time(self, i: int) -> float:
         """
@@ -657,7 +662,7 @@ class PoseGraph:
 
         .. seealso:: :meth:`linearize_and_solve` :meth:`plot`
         """
-        if any(v.type == "landmark" for v in self.graph):
+        if any(v.type == "landmark" for v in self._vertices):
             raise NotImplementedError("optimize does not support landmark vertices")
 
         for old, new in (("vopt", "vertex_style"), ("eopt", "edge_style")):
@@ -734,7 +739,7 @@ class PoseGraph:
         b = np.zeros((g.n * 3, 1))
 
         etotal = 0
-        for edge in g.edges():
+        for edge in cast(list[PGEdge], g.edges()):
             e, A, B = edge.linear_factors()
             omega = edge.info
 
@@ -745,7 +750,7 @@ class PoseGraph:
             Hij = A.T @ omega @ B
             Hjj = B.T @ omega @ B
 
-            v = edge.endpoints
+            v = cast(tuple[PGVertex, PGVertex], edge.endpoints)
             i = v[0].index
             j = v[1].index
 
@@ -790,11 +795,12 @@ class PoseGraph:
         deltax = scipy.sparse.linalg.spsolve(SH, b)  # SH \ b
 
         # split the increments in nice 3x1 vectors and sum them up to the original matrix
-        for vertex in g:
+        for vertex in self._vertices:
             i = vertex.index * 3
-            vertex.coord += deltax[i : i + 3]
+            coord = cast(NDArray, vertex.coord)
+            coord += deltax[i : i + 3]
             # normalize the angles between -PI and PI
-            vertex.coord[2] = smb.angdiff(vertex.coord[2])
+            coord[2] = smb.angdiff(coord[2])
 
         if self.verbose:
             dt = time.time() - t0
