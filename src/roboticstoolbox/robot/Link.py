@@ -124,12 +124,12 @@ class BaseLink(SceneNode, ABC):
     :param name: name of the link
     :param parent: a reference to the parent link in the kinematic chain
     :param joint_name: the name of the joint variable
-    :param m: dynamic - link mass
-    :param r: dynamic - position of COM with respect to link frame
-    :param I: dynamic - inertia of link with respect to COM
-    :param Jm: dynamic - motor inertia
-    :param B: dynamic - motor viscous friction
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param m: dynamic - link mass, default 0
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
+    :param Jm: dynamic - motor inertia, default 0
+    :param B: dynamic - motor viscous friction, default 0
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :param qlim: joint variable limits [min, max]
     :param geometry: the visual geometry which represents the link. This is used
@@ -155,6 +155,11 @@ class BaseLink(SceneNode, ABC):
     - For a more sophisticated actuator model use the ``actuator``
         attribute which is not initialized or used by this Toolbox.
     - There is no ability to name a joint as supported by URDF
+    - The dynamic parameters are optional, and any that are not given take the
+        default shown above.  A link with a zero mass is fine, a massless
+        intermediate link for example, but a robot for which every link has zero
+        mass, inertia and motor inertia has no inertial dynamics, and its dynamics
+        methods raise ``ValueError``, see :attr:`hasdynamics`.
 
     """
 
@@ -202,9 +207,10 @@ class BaseLink(SceneNode, ABC):
         def dynpar(self: Any, name: Any, value: Any, default: Any) -> None:
             setattr(self, name, default if value is None else value)
 
-        # the setters of the mass and motor inertia keep this up to date, and need
-        # both to exist
+        # the setters of the mass, inertia and motor inertia keep this up to date,
+        # and need all three to exist
         self._m = 0.0
+        self._I = np.zeros((3, 3))
         self._Jm = 0.0
         self._hasdynamics = False
 
@@ -419,20 +425,21 @@ class BaseLink(SceneNode, ABC):
         raise DeprecationWarning("Use copy method of Link class")
 
     def __deepcopy__(self, memo: Any) -> Any:
-        ets = deepcopy(self.ets)
-        name = deepcopy(self.name)
-        parent = self.parent
-        joint_name = deepcopy(self._joint_name)
-        m = deepcopy(self.m)
-        r = deepcopy(self.r)
-        I = deepcopy(self.I)
-        Jm = deepcopy(self.Jm)
-        B = deepcopy(self.B)
-        Tc = deepcopy(self.Tc)
-        G = deepcopy(self.G)
-        qlim = deepcopy(self.qlim)
-        qdlim = deepcopy(self.qdlim)
-        tlim = deepcopy(self.tlim)
+        ets = deepcopy(self.ets, memo)
+        name = deepcopy(self.name, memo)
+        # A detached link can still refer to its parent by name.
+        parent = self._parent_name if self.parent is None else None
+        joint_name = deepcopy(self._joint_name, memo)
+        m = deepcopy(self.m, memo)
+        r = deepcopy(self.r, memo)
+        I = deepcopy(self.I, memo)
+        Jm = deepcopy(self.Jm, memo)
+        B = deepcopy(self.B, memo)
+        Tc = deepcopy(self.Tc, memo)
+        G = deepcopy(self.G, memo)
+        qlim = deepcopy(self.qlim, memo)
+        qdlim = deepcopy(self.qdlim, memo)
+        tlim = deepcopy(self.tlim, memo)
         geometry = _copy_shapes(self._geometry, self.name)
         collision = _copy_shapes(self._collision, self.name)
 
@@ -456,12 +463,11 @@ class BaseLink(SceneNode, ABC):
             collision=collision,
         )
 
-        if self._children:
-            result._children = self._children.copy()
-
-        result._robot = self.robot
-
+        # Register first: a link's parent and children form a graph, not a tree.
         memo[id(self)] = result
+        if self.parent is not None:
+            result.parent = deepcopy(self.parent, memo)
+        # Robot construction rebuilds the children and owning robot references.
         return result
 
     # -------------------------------------------------------------------------- #
@@ -615,17 +621,25 @@ class BaseLink(SceneNode, ABC):
         """
         Link has dynamic parameters (Link superclass)
 
-        :returns: True if the link has a non-zero mass or motor inertia
+        :returns: True if the link has a non-zero mass, inertia or motor inertia
 
         These are the parameters that the inertial dynamics need.  The value is
-        kept up to date by the setters of ``m`` and ``Jm``, so it follows a
-        mass that is set, and set back to zero.
+        kept up to date by the setters of ``m``, ``I`` and ``Jm``, so it follows a
+        mass that is set, and set back to zero.  A link that has none of them is
+        fine, a massless intermediate link for example, but a robot for which no
+        link has any of them has no inertial dynamics, see
+        :attr:`BaseRobot.hasdynamics`.  Friction alone does not count, since
+        without inertia the joint acceleration is not defined.
 
         .. versionchanged:: 1.5.0
             This was true if any dynamic parameter, or even a kinematic
             parameter of a DH link, had been assigned, even to zero.  A link
             with only friction parameters, or one made with ``m=0``, now
             reports False.
+
+        .. versionchanged:: 1.6.0
+            A non-zero link inertia ``I`` counts, as well as the mass and the
+            motor inertia.
 
         .. rubric:: Examples
 
@@ -688,9 +702,12 @@ class BaseLink(SceneNode, ABC):
         self._update_hasdynamics()
 
     def _update_hasdynamics(self) -> None:
-        # whether the link has dynamics is a property of its mass and motor inertia
+        # whether the link has dynamics is a property of its mass, inertia and motor
+        # inertia
         global _dynamics_version
-        self._hasdynamics = _nonzero(self._m) or _nonzero(self._Jm)
+        self._hasdynamics = (
+            _nonzero(self._m) or _nonzero(self._I) or _nonzero(self._Jm)
+        )
         _dynamics_version += 1
 
     # -------------------------------------------------------------------------- #
@@ -806,6 +823,7 @@ class BaseLink(SceneNode, ABC):
             raise ValueError("invalid shape passed: must be (3,3), (6,), (3,)")
 
         self._I = np.array(I_new)  # a copy, the caller's is not shared
+        self._update_hasdynamics()
 
     # -------------------------------------------------------------------------- #
 
@@ -1416,16 +1434,20 @@ class BaseLink(SceneNode, ABC):
         else:
             return q < self.qlim[0] or q > self.qlim[1]
 
-    def nofriction(self, coulomb: bool = True, viscous: bool = False) -> Any:
+    def nofriction(
+        self, coulomb: bool = True, viscous: bool = False, *, inplace: bool = False
+    ) -> Any:
         """
-        Clone link without friction
+        Return a link with selected friction terms removed
 
         :param coulomb: if True, will set the Coulomb friction to 0
         :param viscous: if True, will set the viscous friction to 0
+        :param inplace: if True, update this link instead of creating a copy
 
-        ``link.nofriction()`` is a copy of the link instance with the same
-        parameters except, the Coulomb and/or viscous friction parameters are
-        set to zero.
+        By default, ``link.nofriction()`` returns a copy with the specified
+        friction parameters set to zero. With ``inplace=True``, only those
+        parameters are changed on this link, preserving its identity and
+        relationships to other links.
 
         .. rubric:: Notes
 
@@ -1434,8 +1456,7 @@ class BaseLink(SceneNode, ABC):
 
         """
 
-        # Copy the Link
-        link = self.copy()
+        link = self if inplace else self.copy()
 
         if viscous:
             link.B = 0.0
@@ -1467,37 +1488,40 @@ class BaseLink(SceneNode, ABC):
 
         .. rubric:: Notes
 
-        - The friction value should be added to the motor output torque to
-            determine the nett torque. It has a negative value when qd > 0.
-        - The returned friction value is referred to the output of the
-            gearbox.
-        - The friction parameters in the Link object are referred to the
-            motor.
-        - Motor viscous friction is scaled up by :math:`G^2`.
-        - Motor Coulomb friction is scaled up by math:`G`.
-        - The appropriate Coulomb friction value to use in the
-            non-symmetric case depends on the sign of the joint velocity,
-            not the motor velocity.
-        - Coulomb friction is zero for zero joint velocity, stiction is
-            not modeled.
-        - The absolute value of the gear ratio is used.  Negative gear
-            ratios are tricky: the Puma560 robot has negative gear ratio for
-            joints 1 and 3.
+        - The friction value is added to the joint torque to find the net
+          torque.  It is negative when ``qd`` is positive, since friction opposes
+          the motion.
+        - The returned friction value is referred to the output of the gearbox,
+          the joint.
+        - The friction parameters ``B`` and ``Tc`` of the link are referred to the
+          motor.
+        - Motor viscous friction is scaled up by :math:`G^2` and motor Coulomb
+          friction by :math:`|G|`.
+        - Only :math:`G^2` and :math:`|G|` appear, so the sign of the gear ratio
+          has no effect on friction.  Negative gear ratios are common: the Puma560
+          has them for joints 1 and 3.
+        - The friction does not depend on the joint's ``flip``.  ``flip`` is only
+          a sign convention for ``q``, and ``qd`` is the velocity in those
+          coordinates.
+        - In the non-symmetric case the Coulomb friction value to use depends on
+          the sign of the joint velocity ``qd``, not on the sign of the motor
+          velocity, which differs when :math:`G` is negative.
+        - Coulomb friction is zero for zero joint velocity, stiction is not
+          modeled.
 
         """
 
-        tau = self.B * np.abs(self.G) * qd
+        # B and Tc are motor friction: the motor turns |G| times as fast as the
+        # joint, and its torque is multiplied by |G| at the joint.
+        tau = self.G**2 * self.B * qd
 
         if coulomb:
             if qd > 0:
-                tau += self.Tc[0]
+                tau += abs(self.G) * self.Tc[0]
             elif qd < 0:
-                tau += self.Tc[1]
+                tau += abs(self.G) * self.Tc[1]
 
-        # Scale up by gear ratio
-        tau = -np.abs(self.G) * tau
-
-        return tau
+        return -tau
 
 
 class Link(BaseLink):
@@ -1509,13 +1533,13 @@ class Link(BaseLink):
     :param name: name of the link
     :param parent: a reference to the parent link in the kinematic chain
     :param joint_name: the name of the joint variable
-    :param m: dynamic - link mass
-    :param r: dynamic - position of COM with respect to link frame
-    :param I: dynamic - inertia of link with respect to COM
-    :param Jm: dynamic - motor inertia
-    :param B: dynamic - motor viscous friction
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
-    :param G: dynamic - gear ratio
+    :param m: dynamic - link mass, default 0
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
+    :param Jm: dynamic - motor inertia, default 0
+    :param B: dynamic - motor viscous friction, default 0
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :param qlim: joint variable limits [min, max]
     :param geometry: the visual geometry which represents the link. This is used
         to display the link in Swift

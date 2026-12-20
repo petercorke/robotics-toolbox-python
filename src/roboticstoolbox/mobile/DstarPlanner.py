@@ -319,8 +319,6 @@ class _Dstar:
 # ====================== RTB wrapper ============================= #
 
 
-# Copyright (c) 2022 Peter Corke: https://github.com/petercorke/robotics-toolbox-python
-# Released under the MIT license: https://github.com/AtsushiSakai/PythonRobotics/blob/master/LICENSE
 class DstarStatus(NamedTuple):
     """Cost of the path"""
 
@@ -431,7 +429,7 @@ class DstarPlanner(PlannerBase):
         Compute the minimum-cost obstacle-free distance to the goal from all
         points in the grid.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             Each call starts a fresh plan using the current goal and costmap.
             Previously, a second call retained the old goal's costs and parents.
             The expansion count is reset for the new plan.
@@ -524,7 +522,7 @@ class DstarPlanner(PlannerBase):
         replanning.  In this case the value returned by :meth:`nexpand` will
         increase, according to the severity of the replanning.
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The status cost sums the steps actually followed, including detours
             caused by sensor updates.  Previously it reported the initial plan's
             cost.  An unreachable goal raises :class:`NoPathError` instead of

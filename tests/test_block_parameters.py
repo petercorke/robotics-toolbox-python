@@ -176,7 +176,25 @@ class ParametersTest(ParamTestCase):
         block = self.bd().POINT2TR()
         pose = SE3.Rx(0.3)
         block.set_param("T", pose)
-        self.assertIs(block.pose, pose)
+        self.assertIs(block._pose, pose)
+
+        block.set_param("T", None)
+        self.assertEqual(block.T, SE3())
+
+    def test_point2tr_T_must_be_a_pose(self):
+        from spatialmath import SE3
+
+        from roboticstoolbox.blocks import Point2Tr
+
+        block = self.bd().POINT2TR()
+        for bad in (5, "hello", SE3([SE3(), SE3()])):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(TypeError):
+                    Point2Tr(T=bad)
+                with self.assertRaises(TypeError):
+                    block.set_param("T", bad)
+                with self.assertRaises(TypeError):
+                    block.T = bad
 
     def test_vehicle_limits_reach_the_model(self):
         block = self.bd().BICYCLE(L=2, speed_max=3)

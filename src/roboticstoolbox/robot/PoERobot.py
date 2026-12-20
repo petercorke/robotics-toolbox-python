@@ -210,7 +210,7 @@ class PoERobot(Robot):
         unicode = rtb_get_param("unicode")
         border = "thin" if unicode else "ascii"
 
-        s = f"{self._class_label()}: {self.name}"
+        s = self._title()
         if self.manufacturer is not None and len(self.manufacturer) > 0:
             s += f" (by {self.manufacturer})"
         s += f", {self.n} joints ({self.structure}), product of exponentials\n"
@@ -260,7 +260,7 @@ class PoERobot(Robot):
             >>> print(robot.table())
             >>> robot.table().markdown()
 
-        .. versionadded:: 1.5.1
+        .. versionadded:: 1.6.0
         """
 
         if border is None:

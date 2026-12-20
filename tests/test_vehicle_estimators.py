@@ -134,11 +134,12 @@ def test_acceleration_limit_uses_the_actual_speed_after_saturation(
 ) -> None:
     vehicle = model(speed_max=1.0, accel_max=1.0, dt=0.1)
     control = [10 * direction, 10 * direction if model is DiffSteer else 0]
+    # u_limited remembers the speed that was applied, deriv does not
     for _ in range(30):
-        velocity = vehicle.deriv([0, 0, 0], control)[0]
+        velocity = vehicle.u_limited(control)[0]
     assert velocity == direction
 
-    braking = [vehicle.deriv([0, 0, 0], [0, 0])[0] for _ in range(5)]
+    braking = [vehicle.u_limited([0, 0])[0] for _ in range(5)]
 
     nt.assert_allclose(braking, direction * np.array([0.9, 0.8, 0.7, 0.6, 0.5]))
 

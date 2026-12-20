@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from functools import reduce
+
 # import sys
 import inspect
 import io
@@ -500,7 +502,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         unicode = rtb_get_param("unicode")
         border = "thin" if unicode else "ascii"
 
-        s = f"{self._class_label()}: {self.name}"
+        s = self._title()
         if self.manufacturer is not None and len(self.manufacturer) > 0:
             s += f" (by {self.manufacturer})"
         s += f", {self.n} joints ({self.structure})"
@@ -556,7 +558,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             >>> print(robot.table())
             >>> robot.table().markdown()
 
-        .. versionadded:: 1.5.1
+        .. versionadded:: 1.6.0
         """
 
         if border is None:
@@ -615,6 +617,21 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         if cls.__module__.startswith(_FRAMEWORK_MODULES):
             return cls.__name__
         return f"{cls.__mro__[1].__name__}.{cls.__name__}"
+
+    def _title(self) -> str:
+        """
+        The start of the first line of the robot's display
+
+        The class label, then ``: name`` if the robot has a name, so an unnamed robot
+        is ``Robot`` and not ``Robot: ``.  The name is deliberately left empty, and
+        not given a placeholder, because ``name or other.name`` is how an unnamed
+        robot takes the name of a robot that it is built from.
+
+        .. versionchanged:: 1.6.0
+            An unnamed robot no longer shows an empty name, as in ``DHRobot: , 1 joints``.
+        """
+        label = self._class_label()
+        return f"{label}: {self.name}" if self.name else label
 
     # --------------------------------------------------------------------- #
     # --------- Properties ------------------------------------------------ #
@@ -816,7 +833,8 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         """
         Robot has dynamic parameters
 
-        :returns: True if at least one link has a non-zero mass or motor inertia
+        :returns: True if at least one link has a non-zero mass, inertia or motor
+            inertia
 
         These are the parameters that the inertial dynamics need.  It is false for
         a model of the kinematics only, such as the default ``rtb.models.Panda``,
@@ -826,8 +844,11 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         link and not all, since the first link of the DH Puma560 has a mass of
         zero.
 
-        The answer is cached, and recomputed only when the mass or motor inertia
-        of a link has been changed, so it costs nothing to ask.
+        The answer is cached, and recomputed only when the mass, inertia or motor
+        inertia of a link has been changed, so it costs nothing to ask.  Friction
+        alone does not count, since without inertia the joint acceleration is not
+        defined.  A link has none of these if it is made without the ``m``, ``I``
+        and ``Jm`` arguments, which all default to zero.
 
         .. versionchanged:: 1.5.0
             This was true if any dynamic parameter had been assigned, even to
@@ -835,6 +856,10 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             A robot made from DH links with no masses reported True.  The
             dynamics methods now raise ``ValueError`` if it is False, where they
             returned zeros or raised ``LinAlgError``.
+
+        .. versionchanged:: 1.6.0
+            A non-zero link inertia ``I`` counts, as well as the mass and the
+            motor inertia, so a model that has only link inertias now reports True.
 
         .. warning:: **Behaviour change.**  Scripts that call the dynamics
             methods on a kinematics-only model, and accept the zeros, now get a
@@ -853,7 +878,8 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         version = _dyn_version()
         cache = self._dyn_cache
         if cache is None or cache[0] != version:
-            # the mass or motor inertia of some link has changed since the last time
+            # the mass, inertia or motor inertia of some link has changed since the
+            # last time
             cache = (version, any(link.hasdynamics for link in self.links))
             self._dyn_cache = cache
         return cache[1]
@@ -1397,7 +1423,9 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         else:
             raise TypeError("unknown argument")
 
-    def _find_ets(self, start: Any, end: Any, explored: Any, path: Any) -> ETS | None:
+    def _find_ets(
+        self, start: Any, end: Any, explored: Any, path: Any
+    ) -> list[ETS] | None:
         """
         Privade method which will recursively find the ETS of a path
         see ets()
@@ -1417,12 +1445,12 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
 
         # visit child nodes below start
         if toplevel:
-            path = link.ets
+            path = [link.ets]
 
         if link.children is not None:
             for child in link.children:
                 if child not in explored:
-                    p = self._find_ets(child, end, explored, path * child.ets)
+                    p = self._find_ets(child, end, explored, path + [child.ets])
                     if p is not None:
                         return p
 
@@ -1434,9 +1462,9 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             parent = link.parent  # go up one level toward the root
             if parent not in explored:
                 if path is None:
-                    p = self._find_ets(parent, end, explored, link.ets.inv())
+                    p = self._find_ets(parent, end, explored, [link.ets.inv()])
                 else:
-                    p = self._find_ets(parent, end, explored, path * link.ets.inv())
+                    p = self._find_ets(parent, end, explored, path + [link.ets.inv()])
                 if p is not None:
                     return p
 
@@ -1587,7 +1615,10 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         if link is end_link:
             ets = link.ets
         else:
-            ets = self._find_ets(link, end_link, explored, path=None)
+            # the pieces along the path, multiplied once, so that the joints of
+            # branches that are tried and abandoned are never combined
+            pieces = self._find_ets(link, end_link, explored, path=None)
+            ets = None if pieces is None else reduce(lambda a, b: a * b, pieces)
 
         if ets is None:
             raise ValueError(
@@ -1611,18 +1642,18 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
         return deepcopy(self)
 
     def __deepcopy__(self, memo: Any) -> Any:
-        links = []
+        # All links share one memo so parent references point to the same copies.
+        links = [deepcopy(link, memo) for link in self.links]
+        gripper_links = []
+        for gripper in self.grippers:
+            gripper_links.append(deepcopy(gripper.links[0], memo))
+            links.extend(deepcopy(link, memo) for link in gripper.links)
 
-        # if isinstance(self, rtb.DHRobot):
-        #     cls = rtb.DHRobot
         cls: type[BaseRobot[Any]]
         if isinstance(self, rtb.Robot2):
             cls = rtb.Robot2
         else:
             cls = rtb.Robot
-
-        for link in self.links:
-            links.append(deepcopy(link))
 
         name = deepcopy(self.name)
         manufacturer = deepcopy(self.manufacturer)
@@ -1636,6 +1667,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
 
         result = cls(
             links,
+            gripper_links=gripper_links,
             name=name,
             manufacturer=manufacturer,
             comment=comment,
@@ -1646,6 +1678,12 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
             symbolic=symbolic,
             configs=configs,
         )
+
+        # Gripper constructor recreates joint indices and defaults; restore
+        # its original tool and configuration without sharing mutable state.
+        for original, cloned in zip(self.grippers, result.grippers):
+            cloned.tool = deepcopy(original.tool, memo)
+            cloned.q = deepcopy(original.q, memo)
 
         # if a configuration was an attribute of original robot, make it an
         # attribute of the deep copy
@@ -1913,7 +1951,7 @@ class BaseRobot(SceneNode, DynamicsMixin, RobotPlottingMPLMixin, ABC, Generic[Li
 
         .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.qlim` :meth:`~roboticstoolbox.robot.Link.Link.qlim`
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The values are in joint-index order, as accepted by :meth:`fkine`, and each lies within
             the limits of its own joint.  For a robot whose joint indices are not in link order,
             values used to be assigned to the wrong joints and often fell outside their limits.

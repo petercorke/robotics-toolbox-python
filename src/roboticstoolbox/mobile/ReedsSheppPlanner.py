@@ -447,8 +447,6 @@ def reeds_shepp_path_planning(
 # ====================== RTB wrapper ============================= #
 
 
-# Copyright (c) 2022 Peter Corke: https://github.com/petercorke/robotics-toolbox-python
-# Released under the MIT license: https://github.com/AtsushiSakai/PythonRobotics/blob/master/LICENSE
 class ReedsSheppStatus(NamedTuple):
     """Segment types, total length, segment lengths and directions of the path"""
 

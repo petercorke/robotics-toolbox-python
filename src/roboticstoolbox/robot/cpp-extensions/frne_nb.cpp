@@ -122,6 +122,7 @@ NB_MODULE(_frne_c, m) {
                 l->B   = L[idx++];
                 l->Tc[0] = L[idx++];
                 l->Tc[1] = L[idx++];
+                l->flip  = (int)L[idx++];
             }
             return obj;
         });
@@ -193,12 +194,13 @@ NB_MODULE(_frne_c, m) {
 
                 for (int j = 0; j < nj; j++) {
                     Link *l = &robot->links[j];
+                    double qj = l->flip ? -qi[j] : qi[j];
                     switch (l->jointtype) {
                     case REVOLUTE:
-                        rot_mat(l, qi[j] + l->offset, l->D, robot->dhtype);
+                        rot_mat(l, qj + l->offset, l->D, robot->dhtype);
                         break;
                     case PRISMATIC:
-                        rot_mat(l, l->theta, qi[j] + l->offset, robot->dhtype);
+                        rot_mat(l, l->theta, qj + l->offset, robot->dhtype);
                         break;
                     default:
                         throw nb::value_error("Invalid joint type (expect R or P)");

@@ -98,7 +98,7 @@ class Bicycle(_VehicleLimits, ContinuousBlock):
     * acceleration limit ``accel_max``
     * steering limit ``steer_max``
 
-    .. seealso:: :class:`~roboticstoolbox.mobile.Vehicle.Bicycle` :class:`Unicycle` :class:`DiffSteer`
+    .. seealso:: :class:`~roboticstoolbox.mobile.Bicycle` :class:`Unicycle` :class:`DiffSteer`
     """
 
     nin = 2
@@ -242,7 +242,7 @@ class Unicycle(_VehicleWidth, ContinuousBlock):
     * acceleration limit ``accel_max``
     * steering limit ``steer_max``
 
-    .. seealso:: :class:`~roboticstoolbox.mobile.Vehicle.Unicycle` :class:`Bicycle` :class:`DiffSteer`
+    .. seealso:: :class:`~roboticstoolbox.mobile.Unicycle` :class:`Bicycle` :class:`DiffSteer`
 
     """
 
@@ -354,7 +354,7 @@ class DiffSteer(_VehicleWidth, ContinuousBlock):
     .. note:: Wheel velocity is defined such that if both are positive the vehicle
             moves forward.
 
-    .. seealso:: :class:`~roboticstoolbox.mobile.Vehicle.DiffSteer` :class:`Bicycle` :class:`Unicycle`
+    .. seealso:: :class:`~roboticstoolbox.mobile.DiffSteer` :class:`Bicycle` :class:`Unicycle`
     """
 
     nin = 2

@@ -418,7 +418,8 @@ class BaseETS(MutableSequence[ETT]):
 
         """
 
-        return set([self[j].jindex for j in self.joint_idx()])
+        # a joint always has a jindex, the constructor of an ETS gives them one
+        return cast("set[int]", {self[j].jindex for j in self.joint_idx()})
 
     @cached_property
     def jindices(self) -> NDArray:
@@ -787,7 +788,7 @@ class BaseETS(MutableSequence[ETT]):
             >>> q = ets.random_q()
             >>> q
 
-        .. versionchanged:: 1.5.1
+        .. versionchanged:: 1.6.0
             The values are in joint-index order, as accepted by :meth:`fkine`, and each lies within
             the limits of its own joint.  For a robot whose joint indices are not in link order,
             values used to be assigned to the wrong joints and often fell outside their limits.
@@ -1041,8 +1042,8 @@ class BaseETS(MutableSequence[ETT]):
             )
             if e.offset != 0:
                 new.offset = sign * e.offset
-            if sign > 0 and e._joint_name is not None:
-                new._joint_name = e._joint_name
+            if sign > 0 and e._label is not None:
+                new._label = e._label
             return new
         return make(sign * e.param)
 

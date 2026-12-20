@@ -209,13 +209,18 @@ class RobotBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(drawn, robot.fkine(qf).t, decimal=3)
         self.assertFalse(np.allclose(drawn, robot.fkine(q0).t))
 
-    @unittest.skip("cant test bdsim plot blocks")
-    def test_armplot(self):
-
+    def test_armplot_updates_pose_without_graphics(self) -> None:
         robot = rtb.models.ETS.Panda()
         q = robot.configs["qr"]
-
         block = ArmPlot(robot)
+        state = State()
+        state.options.graphics = False
+        block.start(state)
+        self.assertIsNone(block.env)
+
+        # bdsim's notebook backend calls _set_pose even without a plot.
+        block._set_pose(q)
+        nt.assert_array_equal(robot.q, q)
 
 
 class SpatialBlockTest(unittest.TestCase):
@@ -279,6 +284,11 @@ class SpatialBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(block.test_output(t=0)[0], T1)
         nt.assert_array_almost_equal(block.test_output(t=5)[0], T2)
 
+    def test_pose_output_names(self):
+        # an output named like the parameter T could not be reached by name
+        for block in (Point2Tr(), CTraj(SE3(), SE3.Tx(1), T=5)):
+            self.assertEqual(block.pose.port, 0)
+
     def test_trapezoidal(self):
 
         block = Trapezoidal(2, 3, T=5)
@@ -293,6 +303,23 @@ class SpatialBlockTest(unittest.TestCase):
         out = block.test_output(t=5)
         nt.assert_array_almost_equal(out[0], 3)
         nt.assert_array_almost_equal(out[1], 0)
+
+    def test_lspb_deprecated_alias(self):
+        # LSPB was renamed Trapezoidal without an alias, so diagrams made before
+        # the rename, such as RVC3's ploop_test.bd, would not load
+        self.assertTrue(issubclass(LSPB, Trapezoidal))
+
+        with self.assertWarns(FutureWarning):
+            block = LSPB(2, 3, T=5)
+
+        s = State()
+        block.start(s)
+        new = Trapezoidal(2, 3, T=5)
+        new.start(s)
+        for t in (0, 2.5, 5):
+            nt.assert_array_almost_equal(
+                block.test_output(t=t)[0], new.test_output(t=t)[0]
+            )
 
     def test_circlepath(self):
 

@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import spatialmath.base as smb
 from bdsim.block_types import ContinuousBlock, FunctionBlock, GraphicsBlock, SourceBlock
+from bdsim.components import deprecated_block
 from spatialmath import SE3
 
 from roboticstoolbox import quintic_func, trapezoidal_func
@@ -66,14 +67,15 @@ class FKine(FunctionBlock):
     inlabels = ("q",)
     outlabels = ("T",)
 
-    def __init__(self, robot: Any = None, args: Any = {}, **blockargs: Any) -> None:
+    def __init__(
+        self, robot: Any = None, args: dict[str, Any] | None = None, **blockargs: Any
+    ) -> None:
         """
         :param ``*inputs``: Optional incoming connections
         :type ``*inputs``: Block or Plug
         :param robot: Robot model, defaults to None
         :type robot: Robot subclass, optional
-        :param args: Options for fkine, defaults to {}
-        :type args: dict, optional
+        :param args: Options for fkine, defaults to a new empty dictionary
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """
@@ -84,7 +86,7 @@ class FKine(FunctionBlock):
         # self.type = "forward-kinematics"
 
         self.robot = robot
-        self.args = args
+        self.args = {} if args is None else args
         self.add_param("robot", when="never")  # fixes the ports
         self.add_param("args", coerce=False)
 
@@ -145,7 +147,7 @@ class IKine(FunctionBlock):
         q0: Any = None,
         useprevious: bool = True,
         ik: Any = None,
-        args: Any = {},
+        args: dict[str, Any] | None = None,
         seed: Any = None,
         **blockargs: Any,
     ) -> None:
@@ -158,8 +160,7 @@ class IKine(FunctionBlock):
         :type useprevious: bool, optional
         :param ik: Specify an IK function, defaults to "LM"
         :type ik: str
-        :param args: Options passed to IK function
-        :type args: dict
+        :param args: Options for the IK function, defaults to a new empty dictionary
         :param seed: random seed for solution
         :type seed: int
         :param blockargs: |BlockOptions|
@@ -178,7 +179,7 @@ class IKine(FunctionBlock):
         if ik is None:
             ik = robot.ikine_LM
         self.ik = ik
-        self.args = args
+        self.args = {} if args is None else args
         # the seed argument used to be ignored, which left it at 0
         self.seed = 0 if seed is None else seed
         self.add_param("robot", when="never")  # fixes the ports
@@ -513,6 +514,9 @@ class ArmPlot(GraphicsBlock):
         differently, such as bdsim's notebook support, can call it and not repeat it.
         """
         self.robot.q = q
+        if self.env is None:
+            return
+
         for robot_plot in self.env.robots:
             robot_plot.q = q
 
@@ -726,7 +730,7 @@ class CTraj(SourceBlock):
 
     nin = 0
     nout = 1
-    outlabels = ("T",)
+    outlabels = ("pose",)
 
     def __init__(
         self, T1: Any, T2: Any, T: Any, trapezoidal: bool = True, **blockargs: Any
@@ -782,7 +786,7 @@ class CirclePath(SourceBlock):
 
     Circular motion.
 
-    :inputs: 0 or 1
+    :inputs: 0
     :outputs: 1
     :states: 0
 
@@ -901,7 +905,7 @@ class CirclePath(SourceBlock):
 
 class Trapezoidal(SourceBlock):
     r"""
-    :blockname:`Trapezoidal`
+    :blockname:`TRAPEZOIDAL`
 
     Trapezoidal scalar trajectory
 
@@ -945,8 +949,6 @@ class Trapezoidal(SourceBlock):
     nout = 3
     outlabels = ("q", "qd", "qdd")
 
-    # TODO: change name to Trapezoidal, check if used anywhere
-
     def __init__(
         self, q0: Any, qf: Any, V: Any = None, T: Any = None, **blockargs: Any
     ) -> None:
@@ -957,6 +959,8 @@ class Trapezoidal(SourceBlock):
         :type q0: float
         :param qf: final joint coordinate
         :type qf: float
+        :param V: not used
+        :type V: float, optional
         :param T: maximum time, defaults to None
         :type T: float, optional
         :param blockargs: |BlockOptions|
@@ -982,6 +986,20 @@ class Trapezoidal(SourceBlock):
 
     def output(self, t: Any, inports: Any, x: Any) -> Any:
         return list(self.trapezoidalfunc(t))
+
+
+@deprecated_block("Trapezoidal")
+class LSPB(Trapezoidal):
+    r"""
+    :blockname:`LSPB <TRAPEZOIDAL>`
+
+    Deprecated: use ``Trapezoidal`` instead.
+
+    .. deprecated:: 1.6.0
+        ``LSPB`` (linear segment with parabolic blend) was renamed ``Trapezoidal``.
+        This alias lets block diagrams made before the rename load, with a
+        ``FutureWarning`` when the block is created.
+    """
 
 
 # ------------------------------------------------------------------------ #
@@ -1394,10 +1412,6 @@ class Inertia(FunctionBlock):
 
     Robot arm inertia matrix.
 
-    :inputs: 1 [ndarray(N)]
-    :outputs: 3 [ndarray(N,N)]
-    :states: 0
-
     :inputs: 1
     :outputs: 1
     :states: 0
@@ -1474,14 +1488,14 @@ class Inertia_X(FunctionBlock):
             - Description
         *   - Input
             - 0
-            - ndarray(6)
-            - :math:`\mathit{x}`, end-effector pose
+            - ndarray(n)
+            - :math:`\mathit{q}`, joint coordinates
         *   - Output
             - 0
             - ndarray(6,6)
             - :math:`\mathbf{M_x}`, task-space mass matrix
 
-    Task-space inertia matrix as a function of end-effector pose.
+    Task-space inertia matrix as a function of joint coordinates.
 
     .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.inertia_x`
     """
@@ -1503,6 +1517,9 @@ class Inertia_X(FunctionBlock):
         :type robot: Robot subclass
         :param representation: task-space representation, defaults to "rpy/xyz"
         :type representation: str
+        :param pinv: use a pseudo inverse of the Jacobian rather than its inverse,
+            defaults to False
+        :type pinv: bool, optional
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """
@@ -1659,7 +1676,7 @@ class FDyn_X(ContinuousBlock):
     Task-space robot arm forward dynamics.
 
     :inputs: 1
-    :outputs: 3
+    :outputs: 5
     :states: 12
 
     .. list-table::
@@ -1675,16 +1692,24 @@ class FDyn_X(ContinuousBlock):
             - :math:`\mathit{\tau}`, end-effector wrench
         *   - Output
             - 0
-            - ndarray(6)
-            - :math:`\mathit{x}`, end-effector pose
+            - ndarray(n)
+            - :math:`\mathit{q}`, joint coordinates
         *   - Output
             - 1
-            - ndarray(6)
-            - :math:`\dot{\mathit{x}}`, end-effector velocity
+            - ndarray(n)
+            - :math:`\dot{\mathit{q}}`, joint velocity
         *   - Output
             - 2
             - ndarray(6)
-            - :math:`\dot{\mathit{x}}``, end-effector acceleration
+            - :math:`\mathit{x}`, end-effector pose
+        *   - Output
+            - 3
+            - ndarray(6)
+            - :math:`\dot{\mathit{x}}`, end-effector velocity
+        *   - Output
+            - 4
+            - ndarray(6)
+            - :math:`\ddot{\mathit{x}}`, end-effector acceleration
 
     Compute the manipulator arm forward dynamics in task space, the end-effector
     acceleration for the input end-effector pose and applied end-effector wrench.  The

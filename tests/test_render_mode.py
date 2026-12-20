@@ -192,7 +192,7 @@ def test_colab_with_ipympl_is_a_widget_for_a_static_plot(monkeypatch):
 
 
 def test_mobile_uses_the_same_notebook_check():
-    from roboticstoolbox.tools.plot import isnotebook
+    from spatialmath.base import isnotebook
 
     # the package also exports a class called Vehicle, so ask for the module
     vehicle_module = sys.modules["roboticstoolbox.mobile.Vehicle"]
@@ -211,7 +211,7 @@ def _shell(monkeypatch, name):
 
 
 def test_a_jupyter_kernel_is_a_notebook(monkeypatch):
-    from roboticstoolbox.tools.plot import isnotebook
+    from spatialmath.base import isnotebook
 
     _shell(monkeypatch, "ZMQInteractiveShell")
 
@@ -224,7 +224,7 @@ def test_ipython_in_a_terminal_is_not_a_notebook_even_if_ipykernel_is_loaded(
     # the check the mobile module used to have counted a loaded ipykernel
     import types
 
-    from roboticstoolbox.tools.plot import isnotebook
+    from spatialmath.base import isnotebook
 
     _shell(monkeypatch, "TerminalInteractiveShell")
     monkeypatch.setitem(sys.modules, "ipykernel", types.ModuleType("ipykernel"))
