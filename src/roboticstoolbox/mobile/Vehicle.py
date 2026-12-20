@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import warnings
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from math import cos, pi, sin, tan
-from typing import Any, Callable, TypeAlias
+from typing import Any, Callable, Iterator, TypeAlias
 
 import matplotlib.pyplot as plt
-from roboticstoolbox.tools.plot import apply_block
+from roboticstoolbox.tools.plot import (
+    _check_animation_output,
+    _render_animation,
+    apply_block,
+)
 import numpy as np
 from matplotlib import animation
 from matplotlib.axes import Axes
@@ -34,6 +39,67 @@ from roboticstoolbox.tools.types import ArrayLike, NDArray
 ControlLike: TypeAlias = (
     ArrayLike | Callable[..., ArrayLike] | interpolate.interp1d | VehicleDriverBase
 )
+
+
+@contextmanager
+def _run_settings(
+    vehicle: VehicleBase,
+    dt: float | None,
+    workspace: WorkspaceLike | None,
+    grid: bool = True,
+    follow: bool = False,
+) -> Iterator[None]:
+    """
+    Use a time step, workspace and view for one run, then put the vehicle's own back
+
+    :param dt: time step, None to use the vehicle's
+    :param workspace: workspace of the plot, None to use the vehicle's
+    :param grid: show a grid on the plot
+    :param follow: the plot follows the vehicle, see :meth:`VehicleBase.run`
+    :raises ValueError: if ``dt`` is not positive
+    """
+    if dt is not None and not dt > 0:
+        raise ValueError("dt must be greater than zero")
+    saved = vehicle._dt, vehicle._workspace, vehicle._grid, vehicle._follow
+    try:
+        if dt is not None:
+            vehicle._dt = dt
+        if workspace is not None:
+            vehicle._workspace = resolve_workspace(workspace)
+        vehicle._grid = grid
+        vehicle._follow = follow
+        yield
+    finally:
+        vehicle._dt, vehicle._workspace, vehicle._grid, vehicle._follow = saved
+
+
+def _centre_view(ax: Axes, xy: ArrayLike, workspace: NDArray) -> None:
+    """
+    Centre the view of a plot on ``xy``, the view being the size of ``workspace``
+
+    The grid and the tick labels belong to the axes, so they move with the view.
+    """
+    hx = (workspace[1] - workspace[0]) / 2
+    hy = (workspace[3] - workspace[2]) / 2
+    ax.set_xlim(xy[0] - hx, xy[0] + hx)
+    ax.set_ylim(xy[1] - hy, xy[1] + hy)
+
+
+def _shows_figures_inline() -> bool:
+    """
+    Does the notebook show a figure as an image in the cell output?
+
+    This is the case for the inline backend and for JupyterLite.  The figure cannot
+    be updated in place there, so each animation frame is displayed again.
+    """
+    if not _isnotebook():
+        return False
+    backend = plt.get_backend().lower()
+    return (
+        "inline" in backend
+        or "matplotlib_inline" in backend
+        or environment() == "jupyterlite"
+    )
 
 
 def _refresh_animation_frame(
@@ -63,12 +129,7 @@ def _refresh_animation_frame(
         except Exception:
             pass
 
-        backend = plt.get_backend().lower()
-        if (
-            "inline" in backend
-            or "matplotlib_inline" in backend
-            or environment() == "jupyterlite"
-        ):
+        if _shows_figures_inline():
             try:
                 import importlib
 
@@ -85,25 +146,36 @@ def _refresh_animation_frame(
 
 
 class Trailer:
+    """
+    Trailer kinematic model
+    """
+
     def __init__(
         self,
-        L1: float = 1,
-        L2: float = 1,
+        L1: float = 1.0,
+        L2: float = 1.0,
         animation: VehicleAnimationBase | str | None = None,
         polygon: Polygon2 | None = None,
         **kwargs: Any,
     ) -> None:
         """
-        _summary_
+        Create a trailer for a vehicle.
 
-        :param L1: _description_, defaults to 1
-        :type L1: int, optional
-        :param L2: _description_, defaults to 1
-        :type L2: int, optional
-        :param animation: _description_, defaults to None
-        :type animation: _type_, optional
+        :param L1: distance of hitch behind the rear axle of preceding vehicle, defaults
+            to 1
+        :type L1: float, optional
+        :param L2: distance of hitch in front of the rear axle of this vehicle, defaults
+            to 1
+        :type L2: float, optional
+        :param animation: Graphical animation of vehicle, defaults to None
+        :type animation: :class:`VehicleAnimationBase` subclass, optional
         :param polygon: bounding polygon of vehicle
         :type polygon: :class:`~spatialmath.geom2d.Polygon2`
+
+        The trailer is attached to a vehicle at the hitch point, which is located at a
+        distance ``L1`` behind the centre of the rear axle of the preceding vehicle.  The trailer has
+        its own rear axle located at a distance ``L2`` behind the hitch point.
+        Trailers are modelled as bicycles and may be chained to form multi-trailer systems.  
         """
         self._L1 = L1
         self._L2 = L2
@@ -203,6 +275,7 @@ class VehicleBase(ABC):
         self._speed_max = speed_max
         self._accel_max = accel_max
         self._v_prev: list[float] = [0]
+        self._steer_prev: list[float] = [0]  # steering angle applied, Bicycle
 
         self._polygon = polygon
         if isinstance(animation, str):
@@ -222,6 +295,8 @@ class VehicleBase(ABC):
         self._x_hist: list[tuple[float, ...]] = []
 
         self._workspace: NDArray | None = resolve_workspace(workspace)
+        self._grid = True  # grid on the plot, set for a run by _run_settings
+        self._follow = False  # the plot follows the vehicle, ditto
 
     def __str__(self) -> str:
         """
@@ -426,7 +501,7 @@ class VehicleBase(ABC):
             # vehicle has a driver object
             u = control.demand()
 
-        elif isinstance(control, interpolate.interpolate.interp1d):
+        elif isinstance(control, interpolate.interp1d):
             # control is an interp1d object
             u = control(self._t)
 
@@ -539,6 +614,10 @@ class VehicleBase(ABC):
         x0: ArrayLike | None = None,
         control: ControlLike | None = None,
         animate: bool = True,
+        dt: float | None = None,
+        workspace: WorkspaceLike | None = None,
+        grid: bool = True,
+        follow: bool = False,
     ) -> NDArray:
         r"""
         Simulate motion of vehicle (superclass)
@@ -546,13 +625,23 @@ class VehicleBase(ABC):
         :param T: Simulation time in seconds, defaults to 10
         :type T: float, optional
         :param x0: Initial state, defaults to value given to Vehicle constructor
-        :type x0: array_like(3) or array_like(2)
-        :param control: vehicle control inputs, defaults to None
+        :type x0: array_like(3), or array_like(3+m) for a vehicle with ``m`` trailers
+        :param control: vehicle control inputs for this run, defaults to the ``control`` of the vehicle
         :type control: array_like(2), callable, driving agent
         :param animate: Enable graphical animation of vehicle, defaults to True
         :type animate: bool, optional
-        :return: State trajectory, each row is :math:`(x,y,\theta)`.
-        :rtype: ndarray(n,3)
+        :param dt: time step for this run, defaults to the ``dt`` of the vehicle
+        :type dt: float, optional
+        :param workspace: workspace of the animation for this run, defaults to the
+            ``workspace`` of the vehicle
+        :type workspace: float, array_like(2) or array_like(4), optional
+        :param grid: show a grid on the plot, defaults to True
+        :type grid: bool, optional
+        :param follow: the plot follows the vehicle, defaults to False
+        :type follow: bool, optional
+        :return: State trajectory, each row is :math:`(x,y,\theta)`, followed by the
+            trailer angles :math:`\delta_i` for a vehicle with trailers.
+        :rtype: ndarray(n,3+m)
 
         Runs the vehicle simulation for ``T`` seconds and optionally plots
         an animation.  The method :meth:`step` performs each time step.
@@ -572,23 +661,50 @@ class VehicleBase(ABC):
         calling :meth:`stopsim`.
 
         .. note::
-            * the simulation is fixed-time step with the step given by the ``dt``
-              attribute set by the constructor.
+            * the simulation is fixed-time step with the step given by ``dt``, or
+              by the ``dt`` attribute set by the constructor if it is not given.
+              ``dt`` also sets the acceleration limit.
             * integration uses rectangular integration.
+
+        If ``follow`` is True the vehicle stays in the middle of the plot, and the
+        grid, tick labels and anything else on the plot move past it.  This is for a
+        run that covers a long distance, which in a fixed plot makes the vehicle
+        tiny.  The size of the view is the size of ``workspace``, and it is centred
+        on the vehicle, or on the leading vehicle if there are trailers.
+
+        A ``control`` given here is used for this run only, and the ``control`` of the
+        vehicle, from the constructor or :meth:`control`, is put back afterwards.
+
+        .. versionchanged:: 1.6.0
+            ``dt``, ``workspace``, ``grid`` and ``follow`` are new.  A ``control`` given
+            here is for that run only.  It used to replace the ``control`` of the
+            vehicle for good.
 
         .. seealso:: :meth:`init` :meth:`step` :meth:`control` :meth:`run_animation`
         """
 
-        self.init(control=control, animate=animate, x0=x0)
+        lead = self._lead_vehicle()  # the vehicle that owns the plot, or self
+        own_control = self._control  # for after a run with its own control
+        try:
+            with _run_settings(lead, dt, workspace, grid, follow):
+                self.init(control=control, animate=animate, x0=x0)
 
-        for i in range(round(T / self.dt)):
-            self.step(animate=animate)
+                for i in range(round(T / self.dt)):
+                    self.step(animate=animate)
 
-            # check for user requested stop
-            if self._stopsim:
-                print("USER REEQUESTED STOP AT time", self._t)
-                break
+                    # check for user requested stop
+                    if lead._stopsim:
+                        print("USER REEQUESTED STOP AT time", self._t)
+                        break
 
+                if animate and lead._animation is not None and lead._ax is not None:
+                    # The last frame has been shown.  Close the figure, or the notebook
+                    # shows the open figure again when the cell finishes.
+                    if _shows_figures_inline() and isinstance(lead._ax.figure, Figure):
+                        plt.close(lead._ax.figure)
+        finally:
+            if control is not None:
+                self.control = own_control  # the setter connects a driver agent
         return self.x_hist
 
     def run_animation(
@@ -598,9 +714,13 @@ class VehicleBase(ABC):
         control: ControlLike | None = None,
         format: str | None = None,
         file: str | None = None,
+        dt: float | None = None,
+        workspace: WorkspaceLike | None = None,
+        grid: bool = True,
+        follow: bool = False,
     ) -> animation.FuncAnimation | str | None:
         r"""
-        Animate motion of vehicle (superclass)
+        Simulate motion of vehicle and animate it (superclass)
 
         :param T: Simulation time in seconds, defaults to 10
         :type T: float, optional
@@ -608,17 +728,98 @@ class VehicleBase(ABC):
         :type x0: array_like(3) or array_like(2)
         :param control: vehicle control inputs, defaults to None
         :type control: array_like(2), callable, driving agent
+        :param format: Output format, see :meth:`animate`
+        :type format: str, optional
+        :param file: File name
+        :type file: str, optional
+        :param dt: time step for this run, defaults to the ``dt`` of the vehicle
+        :type dt: float, optional
+        :param workspace: workspace of the animation for this run, defaults to the
+            ``workspace`` of the vehicle
+        :type workspace: float, array_like(2) or array_like(4), optional
+        :param grid: show a grid on the plot, defaults to True
+        :type grid: bool, optional
+        :param follow: the plot follows the vehicle, with a view the size of
+            ``workspace``, see :meth:`run`, defaults to False
+        :type follow: bool, optional
+        :raises ValueError: ``file`` is None for ``format`` ``"gif"`` or ``"mp4"``,
+            or ``format`` is not recognised
+        :return: Matplotlib animation object, or the video as a string
+        :rtype: :class:`matplotlib.animation.FuncAnimation` or str or None
+
+        This is :meth:`run` without a live display, followed by :meth:`animate` of
+        the path it returns::
+
+            path = veh.run(T, x0=x0, control=control, animate=False, dt=dt)
+            veh.animate(path, format=format, file=file, dt=dt, workspace=workspace)
+
+        For example, for an HTML video in a Jupyter notebook::
+
+            html = veh.run_animation(T=20, format="html")
+            HTML(html)
+
+        The control inputs are provided by ``control`` which can be:
+
+            * a constant tuple as the control inputs to the vehicle
+            * a function called as ``f(vehicle, t, x)`` that returns a tuple
+            * an interpolator called as ``f(t)`` that returns a tuple, see
+              SciPy interp1d
+            * a driver agent, subclass of :class:`~roboticstoolbox.mobile.drivers.VehicleDriverBase`
+
+        .. versionchanged:: 1.6.0
+            ``control`` and ``x0`` are used, they were ignored before.  ``dt`` and
+            ``workspace``, ``grid`` and ``follow`` are new.
+
+        .. seealso:: :meth:`run` :meth:`animate`
+        """
+        path = self.run(T, x0=x0, control=control, animate=False, dt=dt)
+        return self.animate(
+            path,
+            format=format,
+            file=file,
+            dt=dt,
+            workspace=workspace,
+            grid=grid,
+            follow=follow,
+        )
+
+    def animate(
+        self,
+        path: ArrayLike,
+        format: str | None = None,
+        file: str | None = None,
+        dt: float | None = None,
+        workspace: WorkspaceLike | None = None,
+        grid: bool = True,
+        follow: bool = False,
+    ) -> animation.FuncAnimation | str | None:
+        r"""
+        Animate a path (superclass)
+
+        :param path: state trajectory, as returned by :meth:`run`, one row per time
+            step
+        :type path: ndarray(n,3)
         :param format: Output format
         :type format: str, optional
         :param file: File name
         :type file: str, optional
+        :param dt: time between frames, defaults to the ``dt`` of the run that made
+            the last history, else the ``dt`` of the vehicle
+        :type dt: float, optional
+        :param workspace: workspace of the animation, defaults to the ``workspace``
+            of the vehicle
+        :type workspace: float, array_like(2) or array_like(4), optional
+        :param grid: show a grid on the plot, defaults to True
+        :type grid: bool, optional
+        :param follow: the plot follows the vehicle, with a view the size of
+            ``workspace``, see :meth:`run`, defaults to False
+        :type follow: bool, optional
         :raises ValueError: ``file`` is None for ``format`` ``"gif"`` or ``"mp4"``,
             or ``format`` is not recognised
-        :return: Matplotlib animation object
-        :rtype: :meth:`matplotlib.animation.FuncAnimation`
+        :return: Matplotlib animation object, or the video as a string
+        :rtype: :class:`matplotlib.animation.FuncAnimation` or str or None
 
-        Runs the vehicle simulation for ``T`` seconds and returns an animation
-        in various formats::
+        Replays ``path`` as an animation, in various formats::
 
             ``format``    ``file``   description
             ============  =========  ============================
@@ -631,80 +832,56 @@ class VehicleBase(ABC):
         The allowables types for ``file`` are given in the second column.  A str
         value is the file name.  If ``None`` is an option then return the video as a string.
 
+        Nothing is simulated: each frame draws one row of ``path``, so it can be
+        replayed, at another ``dt`` or in a different format, and the vehicle state
+        is not used.  The ``HTML5`` format needs ``ffmpeg``.
+
         For the last case, a reference to the animation object must be held if used for
         animation in a Jupyter cell::
 
-            anim = robot.run_animation(T=20)
+            path = veh.run(20, animate=False)
+            anim = veh.animate(path)
 
-        The control inputs are provided by ``control`` which can be:
+        For a vehicle with trailers the path has a row :math:`(x, y, \theta,
+        \delta_i, \cdots)` per time step.
 
-            * a constant tuple as the control inputs to the vehicle
-            * a function called as ``f(vehicle, t, x)`` that returns a tuple
-            * an interpolator called as ``f(t)`` that returns a tuple, see
-              SciPy interp1d
-            * a driver agent, subclass of :class:`~roboticstoolbox.mobile.drivers.VehicleDriverBase`
+        .. versionadded:: 1.6.0
 
-        This is evaluated by :meth:`eval_control` which applies velocity,
-        acceleration and steering limits.
-
-        The simulation can be stopped prematurely by the control function
-        calling :meth:`stopsim`.
-
-        .. note::
-            * the simulation is fixed-time step with the step given by the ``dt``
-              attribute set by the constructor.
-            * integration uses rectangular integration.
-
-        .. seealso:: :meth:`init` :meth:`step` :meth:`control` :meth:`run`
+        .. seealso:: :meth:`run` :meth:`run_animation` :meth:`plot_xy`
         """
+        path = np.asarray(path, dtype=float)
+        if dt is None:
+            dt = getattr(self, "_hist_dt", self.dt)
+        veh = self._lead_vehicle()
+        if veh._animation is None:
+            raise ValueError("the vehicle has no animation to show")
+        _check_animation_output(format, file)
 
-        fig, ax = plt.subplots()
+        # The settings are put back when this returns, but the frames of the animation
+        # are drawn later, so the view for ``follow`` goes with the frame function.
+        with _run_settings(veh, dt, workspace, grid):
+            self._init_graphics()
+            assert veh._ax is not None  # nosec B101: narrows the type for mypy
+            ax = veh._ax
+            view = veh.workspace
+            if follow and view is None:
+                raise ValueError("follow needs a workspace, the size of the view")
 
-        nframes = round(T / self.dt)
-        anim = animation.FuncAnimation(
-            fig=fig,
-            func=lambda i: self.step(animate=True, pause=False),
-            init_func=lambda: self.init(animate=True),
-            frames=nframes,
-            interval=self.dt * 1000,
-            blit=False,
-            repeat=False,
-        )
-        # anim._interval = self.dt*1000/2
-        # anim._repeat = True
-        ret = None
-        if format == "html":
-            ret = anim.to_html5_video()  # convert to embeddable HTML5 animation
-        elif format == "jshtml":
-            ret = anim.to_jshtml()  # convert to embeddable Javascript/HTML animation
-        elif format == "gif":
-            if file is None:
-                raise ValueError("file is required for gif format")
-            anim.save(
-                file,
-                writer=animation.PillowWriter(fps=1 / self.dt),  # type: ignore[arg-type]
-            )  # convert to GIF
-            ret = None
-        elif format == "mp4":
-            if file is None:
-                raise ValueError("file is required for mp4 format")
-            anim.save(
-                file,
-                writer=animation.FFMpegWriter(fps=1 / self.dt),  # type: ignore[arg-type]
-            )  # convert to mp4/H264
-            ret = None
-        elif format == None:
-            # return the anim object
-            return anim
-        else:
-            raise ValueError("unknown format")
+            def frame(k: int) -> None:
+                self.plot(path[k])
+                if follow and view is not None:
+                    _centre_view(ax, path[k][:2], view)
 
-        if ret is not None and file is not None:
-            with open(file, "w") as f:
-                f.write(ret)
-            ret = None
-        plt.close(fig)
-        return ret
+            fig = ax.figure
+            anim = animation.FuncAnimation(
+                fig=fig,  # type: ignore[arg-type]
+                func=frame,
+                frames=len(path),
+                interval=dt * 1000,
+                blit=False,
+                repeat=False,
+            )
+            return _render_animation(anim, fig, format, file, dt)
 
     def init(
         self,
@@ -739,6 +916,7 @@ class VehicleBase(ABC):
             self._x = self._x0.copy()
 
         self._x_hist = []
+        self._hist_dt = self._dt  # time step of the history
 
         if self._seed is not None:
             self._random = np.random.default_rng(self._seed)
@@ -747,35 +925,54 @@ class VehicleBase(ABC):
             # override control, the setter connects a driver agent
             self.control = control
 
-        if isinstance(self._control, VehicleDriverBase):
-            self._control.init()
-
         self._t = 0
         self._v_prev = [0]
+        self._steer_prev = [0]
 
         # initialize the graphics
         if animate and self._animation is not None:
-            # setup the plot
-            self._ax = base.plotvol2(self.workspace)
+            self._init_graphics()
 
-            self._ax.set_xlabel("x")
-            self._ax.set_ylabel("y")
-            self._ax.set_aspect("equal")
-            set_window_title(
-                self._ax.figure,
-                f"Robotics Toolbox for Python (Figure {self._ax.figure.number})",  # type: ignore[union-attr]
+        # initialize the driver, which draws in the axes if there are any.  A driver
+        # that is attached to something else, a VehicleTrailer, is initialized by that.
+        if isinstance(self._control, VehicleDriverBase) and self._control.vehicle is self:
+            self._control.init(
+                ax=self._ax if animate and self._animation is not None else None
             )
 
-            self._animation.add(ax=self._ax)  # add vehicle animation to axis
-            self._timer = plt.figtext(0.85, 0.95, "")  # display time counter
+    def _lead_vehicle(self) -> VehicleBase:
+        """The vehicle that owns the plot and the time step, itself or the lead one"""
+        return self
 
-        # initialize the driver
-        if isinstance(self._control, VehicleDriverBase):
-            self._control.init(ax=self._ax)
+    def _init_graphics(self) -> None:
+        """Make the plot and add the vehicle animation to it"""
+        assert self._animation is not None  # nosec B101: narrows the type for mypy
+        self._ax = base.plotvol2(self.workspace)
+
+        self._ax.set_xlabel("x")
+        self._ax.set_ylabel("y")
+        self._ax.set_aspect("equal")
+        self._ax.grid(self._grid)  # explicit, as Matplotlib's default may be on
+        if self._follow and self.workspace is None:
+            raise ValueError("follow needs a workspace, which is the size of the view")
+        set_window_title(
+            self._ax.figure,
+            f"Robotics Toolbox for Python (Figure {self._ax.figure.number})",  # type: ignore[union-attr]
+        )
+
+        self._animation.add(ax=self._ax)  # add vehicle animation to axis
+        self._timer = plt.figtext(0.85, 0.95, "")  # display time counter
+
+    def _follow_view(self, xy: ArrayLike) -> None:
+        """Centre the view of the plot on ``xy``, if the plot follows the vehicle"""
+        workspace = self.workspace
+        if self._follow and self._ax is not None and workspace is not None:
+            _centre_view(self._ax, xy, workspace)
 
     def plot(self, x: ArrayLike) -> None:
         if self._animation is not None:
             self._animation.update(x)
+            self._follow_view(x)
 
     def step(
         self,
@@ -1093,7 +1290,7 @@ class VehicleBase(ABC):
         .. seealso:: :meth:`run` :meth:`plot_xy`
         """
         xyt = self.x_hist
-        t = np.arange(xyt.shape[0]) * self._dt
+        t = np.arange(xyt.shape[0]) * self._hist_dt
         plt.plot(t, xyt, **kwargs)
         plt.xlabel("time (s)")
         plt.legend(["x", "y", "$\\theta$"])
@@ -1109,7 +1306,11 @@ class Bicycle(VehicleBase):
     """
 
     def __init__(
-        self, L: float = 1, steer_max: float = 0.45 * pi, **kwargs: Any
+        self,
+        L: float = 1,
+        steer_max: float = 0.45 * pi,
+        steer_rate_max: float = np.inf,
+        **kwargs: Any,
     ) -> None:
         r"""
         Create bicycle kinematic model
@@ -1118,6 +1319,9 @@ class Bicycle(VehicleBase):
         :type L: float, optional
         :param steer_max: maximum steering angle, defaults to :math:`0.45\pi`
         :type steer_max: float, optional
+        :param steer_rate_max: maximum rate of change of the steering angle in
+            rad/s, defaults to :math:`\infty`
+        :type steer_rate_max: float, optional
         :param kwargs: additional arguments passed to :class:`VehicleBase`
             constructor
 
@@ -1132,12 +1336,22 @@ class Bicycle(VehicleBase):
         where :math:`v` is the velocity in body frame x-direction, and 
         :math:`\gamma` is the angle of the steered wheel.
 
+        The speed, acceleration, steering angle and steering rate limits are applied
+        to the demand, in that order for each, by :meth:`u_limited`.  The steering
+        rate limit is relative to the steering angle applied at the previous time
+        step, as the acceleration limit is to the previous speed.  The vehicle starts
+        a run at rest with the wheel straight, :math:`\gamma = 0`.
+
+        .. versionchanged:: 1.6.0
+            ``steer_rate_max`` is new.
+
         .. seealso:: :meth:`f` :meth:`deriv` :meth:`Fx` meth:`Fv` :class:`VehicleBase`
         """
         super().__init__(**kwargs)
 
         self._l = L
         self._steer_max = steer_max
+        self._steer_rate_max = steer_rate_max
 
     def __str__(self) -> str:
 
@@ -1146,6 +1360,8 @@ class Bicycle(VehicleBase):
             f"\n  L={self._l}, steer_max={self._steer_max:g},"
             f" speed_max={self._speed_max:g}, accel_max={self._accel_max:g}"
         )
+        if np.isfinite(self._steer_rate_max):
+            s += f", steer_rate_max={self._steer_rate_max:g}"
         return s
 
     @property
@@ -1202,6 +1418,18 @@ class Bicycle(VehicleBase):
         """
         return self._steer_max
 
+    @property
+    def steer_rate_max(self) -> float:
+        """
+        Vehicle maximum rate of change of the steered wheel angle
+
+        :return: maximum rate in rad/s
+        :rtype: float
+
+        .. versionadded:: 1.6.0
+        """
+        return self._steer_rate_max
+
     def deriv(self, x: ArrayLike, u: ArrayLike, limits: bool = True) -> NDArray:
         r"""
         Time derivative of state
@@ -1245,9 +1473,9 @@ class Bicycle(VehicleBase):
 
         :param u: Desired vehicle inputs :math:`(v, \gamma)`
         :type u: array_like(2)
-        :param update: remember the speed that is applied, which is what the
-            acceleration limit is relative to, defaults to True.  Only :meth:`step`
-            should do this, and :meth:`deriv` does not.
+        :param update: remember the speed (and steering angle) that is applied, which
+            is what the acceleration limit is relative to, defaults to True.  Only
+            :meth:`step` should do this, and :meth:`deriv` does not.
         :type update: bool, optional
         :return: Allowable vehicle inputs :math:`(v, \gamma)`
         :rtype: ndarray(2)
@@ -1255,10 +1483,15 @@ class Bicycle(VehicleBase):
         Velocity and acceleration limits are applied to :math:`v` and
         steered wheel angle limits are applied to :math:`\gamma`.
         """
-        # limit speed and acceleration, and steer angle
+        # limit speed and acceleration, then the steer angle and its rate of change
         ulim = np.array(u, dtype=float)
         ulim[0] = self.limits_va(u[0], self._v_prev, update)
-        ulim[1] = np.clip(u[1], -self._steer_max, self._steer_max)
+        gamma = self._rate_limited(
+            u[1], self._steer_prev[0], self._steer_rate_max, self._dt
+        )
+        ulim[1] = np.clip(gamma, -self._steer_max, self._steer_max)
+        if update:
+            self._steer_prev[0] = ulim[1]
 
         return ulim
 
@@ -1355,9 +1588,9 @@ class Unicycle(VehicleBase):
 
         :param u: Desired vehicle inputs :math:`(v, \omega)`
         :type u: array_like(2)
-        :param update: remember the speed that is applied, which is what the
-            acceleration limit is relative to, defaults to True.  Only :meth:`step`
-            should do this, and :meth:`deriv` does not.
+        :param update: remember the speed (and steering angle) that is applied, which
+            is what the acceleration limit is relative to, defaults to True.  Only
+            :meth:`step` should do this, and :meth:`deriv` does not.
         :type update: bool, optional
         :return: Allowable vehicle inputs :math:`(v, \omega)`
         :rtype: ndarray(2)
@@ -1402,6 +1635,14 @@ class DiffSteer(Unicycle):
         where :math:`v = (v_R + v_L)/2` is the velocity in body frame x-direction, and 
         :math:`\omega = (v_R - v_L)/W` is the turn rate.
 
+        .. warning:: The speed and acceleration limits apply to each wheel on its own,
+            not to the vehicle.  If one wheel is limited and the other is not, the
+            ratio of the wheel speeds changes, so the vehicle follows a different path
+            from the one demanded.  For example, with ``speed_max=1`` a demand of
+            :math:`(v_L, v_R) = (1, 2)` becomes :math:`(1, 1)` and the vehicle drives
+            straight instead of turning.  The same happens when only one wheel is
+            limited by ``accel_max``.
+
         .. seealso:: :meth:`f` :meth:`deriv` :meth:`Fx` meth:`Fv` :class:`Vehicle`
         """
         super().__init__(**kwargs)
@@ -1430,15 +1671,15 @@ class DiffSteer(Unicycle):
 
         :param u: Desired vehicle inputs :math:`(v_L, v_R)`
         :type u: array_like(2)
-        :param update: remember the speed that is applied, which is what the
-            acceleration limit is relative to, defaults to True.  Only :meth:`step`
-            should do this, and :meth:`deriv` does not.
+        :param update: remember the speed (and steering angle) that is applied, which
+            is what the acceleration limit is relative to, defaults to True.  Only
+            :meth:`step` should do this, and :meth:`deriv` does not.
         :type update: bool, optional
         :return: Allowable vehicle inputs :math:`(v_L, v_R)`
         :rtype: ndarray(2)
 
-        Velocity and acceleration limits are applied to :math:`v` and
-        turn rate limits are applied to :math:`\omega`.
+        Velocity and acceleration limits are applied to each wheel on its own, so a
+        limited wheel changes the turn, see the warning for :class:`DiffSteer`.
         """
 
         # limit speed and acceleration of each wheel/track
@@ -1492,148 +1733,12 @@ class DiffSteer(Unicycle):
         return np.r_[v * cos(theta), v * sin(theta), vdiff / self._W]
 
 
-# ========================================================================= #
-
-
-class DiffSteerTrailer(Unicycle):
-    def __init__(
-        self,
-        W: float = 1,
-        L1: float = 1,
-        L2: float = 1,
-        x0: ArrayLike = [0.0, 0, 0, 0],
-        trailer: VehicleAnimationBase | None = None,
-        **kwargs: Any,
-    ) -> None:
-        r"""
-        Create differential steering kinematic model with trailer
-
-        :param W: vehicle width, defaults to 1
-        :type W: float, optional
-        :param L1: distance from rear axle to trailer hitch, defaults to 1
-        :type L1: float, optional
-        :param L2: distance from trailer hitch to trailer axle, defaults to 1
-        :type L2: float, optional
-        :param kwargs: additional arguments passed to :class:`VehicleBase`
-            constructor
-
-        Model the motion of a unicycle model with equations of motion given by:
-
-        .. math::
-
-            \dot{x} &= v \cos \theta \\
-            \dot{y} &= v \sin \theta \\
-            \dot{\theta} &= \omega \\
-            \dot{\delta} &= \frac{v}{L_1} \sin(\theta - \delta)
-
-        where :math:`v = (v_R + v_L)/2` is the velocity in body frame x-direction, 
-        :math:`\omega = (v_R - v_L)/W` is the turn rate, and :math:`\delta` is the
-        hitch angle.
-
-        .. seealso:: :meth:`f` :meth:`deriv` :meth:`Fx` meth:`Fv` :class:`Vehicle`
-        """
-        super().__init__(**kwargs)
-        self._x0 = np.r_[x0]
-        self._x = x0.copy()  # type: ignore[union-attr]  # a list in practice
-        self._W = W
-        self._L1 = L1
-        self._L2 = L2
-        self._animation_trailer = trailer
-        self._v_prev_L = [0]
-        self._v_prev_R = [0]
-
-    def __str__(self) -> str:
-
-        s = super().__str__()
-        return s
-
-    def init(
-        self,
-        x0: ArrayLike | None = None,
-        control: ControlLike | None = None,
-        animate: bool = True,
-    ) -> None:
-        super().init(x0=x0, control=control, animate=animate)
-        if self._animation_trailer is not None:
-            # add trailer animation to axis
-            self._animation_trailer.add(ax=self._ax)
-
-    def plot(self, x: ArrayLike) -> None:
-        assert self._animation is not None  # nosec B101: narrows the type for mypy
-        assert self._animation_trailer is not None  # nosec B101: narrows the type for mypy
-        self._animation.update(x[:3])  # show robot
-
-        theta = x[2]
-        eta = theta + x[3]
-        Q = (
-            x[:2]
-            - self._L1 * np.r_[cos(theta), sin(theta)]
-            - self._L2 * np.r_[cos(eta), sin(eta)]
-        )
-        self._animation_trailer.update(np.concatenate((Q, [eta])))  # show trailer
-
-    def deriv(self, x: ArrayLike, u: ArrayLike, limits: bool = True) -> NDArray:
-        r"""
-        Time derivative of state
-
-        :param x: vehicle state :math:`(x, y, \theta, \delta)`
-        :type x: array_like(3)
-        :param u: Desired vehicle inputs :math:`(v_L, v_R)`
-        :type u: array_like(2)
-        :param limits: limits are applied to input, default True
-        :type limits: bool
-        :return: state derivative :math:`(\dot{x}, \dot{y}, \dot{\theta})`
-        :rtype: ndarray(3)
-
-        Returns the time derivative of state (4x1) at the state ``x`` with left and
-        right wheel speeds ``u``.
-
-        .. math::
-
-            \dot{x} &= v \cos \theta \\
-            \dot{y} &= v \sin \theta \\
-            \dot{\theta} &= \omega \\
-            \dot{\delta} &= \frac{v}{L_1} \sin(\theta - \delta)
-
-        where :math:`v = (v_R + v_L)/2` is the velocity in body frame x-direction, and 
-        :math:`\omega = (v_R - v_L)/W` is the turn rate.
-
-        If ``limits`` is True then speed and acceleration limits are applied to the
-        wheel speeds ``u``.
-
-        .. seealso:: :meth:`f`
-        """
-        if limits:
-            u = self.u_limited(u, update=False)
-        # unpack some variables
-        theta = x[2]
-        delta = x[3]
-        vleft = u[0]
-        vright = u[1]
-
-        # convert wheel speeds to forward and differential velocity
-        v = (vright + vleft) / 2.0
-        vdiff = vright - vleft
-
-        # xd yd thetad
-        X = np.r_[v * cos(theta), v * sin(theta), vdiff / self._W, 0]
-
-        hx = X[0] + self._L1 * X[2] * sin(theta)
-        hy = X[1] - self._L1 * X[2] * cos(theta)
-
-        # trailer kino-dynamics
-        if X[2] > 0.01:
-            pass
-        eta = theta + delta
-        etad = (hy * cos(eta) - hx * sin(eta)) / self._L2
-        X[3] = etad - X[2]  # deltad = etad - thetad
-        print(X[2], eta, etad)
-
-        return X
-
-
 # composite of vehicle + trailers
 class VehicleTrailer(VehicleBase):
+    """
+    Composite of a vehicle and one or more trailers
+    """
+
     def __init__(
         self,
         vehicle: VehicleBase,
@@ -1648,17 +1753,17 @@ class VehicleTrailer(VehicleBase):
         :type vehicle: :class:`VehicleBase` such as `Bicycle`, `Unicycle` or `DiffSteer`
         :param trailers: trailer model or list of trailer models
         :type trailers: :class:`Trailer` or list of :class:`Trailer`
-        :param x0: initial state, defaults to [0, 0, 0, 0, ...]
+        :param x0: initial state, defaults to the initial state of `vehicle` followed
+            by zero hitch angles
         :type x0: array_like(3+m) where `m` is the number of trailers
-        :param kwargs: additional arguments passed to :class:`VehicleBase`
-            constructor
+        :param verbose: print debug information while simulating, defaults to False
 
         The vehicle motion model is defined by `vehicle`.  The trailers have car-like
         kinematics with a lateral non-sliding constraint.  Each trailer is connected to
         the preceding one (vehicle or trailer) by a hitch defined by two lengths `L1` and `L2`.
 
         The state of the system is :math:`(x, y, \theta, \delta_i, \cdots)` where
-        :math:`(x,y)` is the position of the centre of vehicle, :math:`\theta` is the
+        :math:`(x,y)` is the position of the vehicle reference point (the centre of its rear axle), :math:`\theta` is the
         heading angle, and :math:`\delta_i` is the hitch angle for the `i`-th trailer,
         which is :math:`\delta_0 = \phi_0 - \theta` and :math:`\delta_i = \phi_i -
         \phi_{i-1}` for `i=1..m-1` where :math:`\phi_i` is the heading of the `i`-th
@@ -1686,6 +1791,29 @@ class VehicleTrailer(VehicleBase):
             x0 = np.r_[vehicle.x0, np.zeros(len(self.trailers))]
         self._x0 = base.getvector(x0, 3 + len(self.trailers))
         self._verbose = verbose
+
+        # The control belongs to the whole rig, so that a driver or a control function
+        # is given the VehicleTrailer, with the hitch angles and the trailers, and not
+        # the lead vehicle.  A control given to the vehicle is taken over.
+        self._control: ControlLike | None = None
+        self.control = vehicle._control
+
+    @property
+    def _workspace(self) -> NDArray | None:
+        """The workspace of the lead vehicle, which a driver asks the rig for"""
+        return self.vehicle._workspace
+
+    @_workspace.setter
+    def _workspace(self, workspace: NDArray | None) -> None:
+        self.vehicle._workspace = workspace
+
+    def stopsim(self) -> None:
+        """Stop the simulation at the end of this time step, see :meth:`VehicleBase.stopsim`"""
+        self.vehicle.stopsim()
+
+    def u_limited(self, u: ArrayLike, update: bool = True) -> NDArray:
+        """Apply the speed, acceleration and steering limits of the lead vehicle"""
+        return self.vehicle.u_limited(u, update)
 
     @property
     def x0(self) -> NDArray:
@@ -1716,6 +1844,45 @@ class VehicleTrailer(VehicleBase):
         for k, trailer in enumerate(self.trailers):
             s += f"\n  + trailer {k}: L1={trailer._L1}, L2={trailer._L2}"
         return s
+
+    def poses(self, q: ArrayLike) -> tuple[list[NDArray], list[NDArray]]:
+        r"""
+        Configuration of the vehicle and trailers, and the hitch points
+
+        :param q: vehicle configuration :math:`(x, y, \theta, \delta_i, \cdots)`
+        :type q: array_like(3+m) where `m` is the number of trailers
+        :return: configurations :math:`(x, y, \theta)` of the vehicle and each trailer,
+            and the position of the hitch of each trailer
+        :rtype: list of ndarray(3), list of ndarray(2)
+
+        The vehicle is first, and the trailers follow in order, so there are
+        :math:`m+1` configurations and :math:`m` hitch points.  The hitch of a
+        trailer is a distance ``L1`` behind the origin of the preceding vehicle, and
+        the origin of the trailer is a distance ``L2`` behind the hitch, along the
+        heading of the trailer, which is that of the preceding vehicle plus the
+        hitch angle :math:`\delta_i`.
+
+        .. runblock:: pycon
+
+            >>> from roboticstoolbox import Bicycle
+            >>> from roboticstoolbox.mobile.Vehicle import VehicleTrailer, Trailer
+            >>> vt = VehicleTrailer(Bicycle(), Trailer(L1=1, L2=2))
+            >>> poses, hitches = vt.poses([0, 0, 0, 0.5])
+            >>> poses
+            >>> hitches
+
+        .. versionadded:: 1.6.0
+        """
+        q = np.asarray(q, dtype=float)
+        poses = [q[:3].copy()]
+        hitches = []
+        for trailer, delta in zip(self.trailers, q[3:]):
+            x = poses[-1]
+            h = x[:2] - trailer._L1 * np.r_[cos(x[2]), sin(x[2])]
+            phi = x[2] + delta
+            hitches.append(h)
+            poses.append(np.r_[h - trailer._L2 * np.r_[cos(phi), sin(phi)], phi])
+        return poses, hitches
 
     def polygon(self, q: ArrayLike) -> list[Polygon2]:
         r"""
@@ -1751,78 +1918,40 @@ class VehicleTrailer(VehicleBase):
             x = base.getvector(x0, 3 + len(self.trailers))
         else:
             x = self._x0.copy()  # a copy, step() changes the state in place
-        self.vehicle.init(x0=x[:3], control=control, animate=animate)
+        if control is not None:
+            self.control = control  # the setter connects a driver agent to the rig
+        self.vehicle.init(x0=x[:3], animate=animate)
         self._x = x
         self._t = 0
         self._x_hist = []
+        self._hist_dt = self.dt  # time step of the history
 
+        if animate and self.vehicle._animation is not None:
+            self._add_trailer_animations()
+
+        # initialize the driver, which draws in the axes of the vehicle if there are any
+        if isinstance(self._control, VehicleDriverBase) and self._control.vehicle is self:
+            plotted = animate and self.vehicle._animation is not None
+            self._control.init(ax=self.vehicle._ax if plotted else None)
+
+    def _add_trailer_animations(self) -> None:
+        """Add the animation of each trailer to the plot of the vehicle"""
         for trailer in self.trailers:
             if trailer._animation is not None:
                 trailer._animation.add(
                     ax=self.vehicle._ax
                 )  # add trailer animation to axis
 
+    def _lead_vehicle(self) -> VehicleBase:
+        return self.vehicle
+
+    def _init_graphics(self) -> None:
+        self.vehicle._init_graphics()
+        self._add_trailer_animations()
+
     @property
     def dt(self) -> float:
         return self.vehicle.dt
-
-    def run(
-        self,
-        T: float = 10,
-        x0: ArrayLike | None = None,
-        control: ControlLike | None = None,
-        animate: bool = True,
-    ) -> NDArray:
-        r"""
-        Simulate motion of vehicle and m trailers
-
-        :param T: Simulation time in seconds, defaults to 10
-        :type T: float, optional
-        :param x0: Initial state, defaults to value given to :class:`VehicleTrailer` constructor
-        :type x0: array_like(3+m) where `m` is the number of trailers, optional
-        :param control: vehicle control inputs, defaults to None
-        :type control: array_like(2), callable, driving agent
-        :param animate: Enable graphical animation of vehicle, defaults to True
-        :type animate: bool, optional
-        :return: State trajectory, each row is :math:`(x,y,\theta, \delta_i, \cdots)`.
-        :rtype: ndarray(n,3)
-
-        Runs the vehicle and trailer simulation for ``T`` seconds and optionally plots
-        an animation.  The method :meth:`step` performs each time step.
-
-        The control inputs to the vehicle are provided by ``control`` which can be:
-
-            * a constant tuple as the control inputs to the vehicle
-            * a function called as ``f(vehicle, t, x)`` that returns a tuple
-            * an interpolator called as ``f(t)`` that returns a tuple, see
-              SciPy interp1d
-            * a driver agent, subclass of :class:`~roboticstoolbox.mobile.drivers.VehicleDriverBase`
-
-        This is evaluated by :meth:`eval_control` which applies velocity,
-        acceleration and steering limits.
-
-        The simulation can be stopped prematurely by the control function
-        calling :meth:`stopsim`.
-
-        .. note::
-            * the simulation is fixed-time step with the step given by the ``dt``
-              attribute set by the constructor.
-            * integration uses rectangular integration.
-
-        .. seealso:: :meth:`init` :meth:`step` :meth:`control` :meth:`run_animation`
-        """
-
-        self.init(control=control, animate=animate, x0=x0)
-
-        for i in range(round(T / self.dt)):
-            self.step(animate=animate)
-
-            # check for user requested stop
-            if self.vehicle._stopsim:
-                print("USER REEQUESTED STOP AT time", self._t)
-                break
-
-        return self.x_hist
 
     def step(  # type: ignore[override]
         self,
@@ -1856,7 +1985,7 @@ class VehicleTrailer(VehicleBase):
         if u is not None:
             u = self.eval_control(u, self._x)
         else:
-            u = self.vehicle.eval_control(self.vehicle._control, self._x)
+            u = self.eval_control(self._control, self._x)
 
         # update state (used to be function control() in MATLAB version)
         xd = self.dt * self.deriv(self._x, u)  # delta state
@@ -1870,17 +1999,7 @@ class VehicleTrailer(VehicleBase):
 
         # do the graphics
         if animate and self.vehicle._animation:
-            x = self._x[:3].copy()
-            self.vehicle._animation.update(x)  # show robot
-
-            for trailer, delta in zip(self.trailers, self._x[3:]):
-                x[:2] -= (
-                    trailer._L1 * np.r_[cos(x[2]), sin(x[2])]
-                    + trailer._L2 * np.r_[cos(x[2] + delta), sin(x[2] + delta)]
-                )
-                x[2] += delta
-                if trailer._animation is not None:
-                    trailer._animation.update(x)  # show trailer
+            self.plot(self._x)
             # if self._timer is not None:
             #     self._timer.set_text(f"t = {self._t:.2f}")
             _refresh_animation_frame(
@@ -1900,20 +2019,28 @@ class VehicleTrailer(VehicleBase):
             )
 
     def plot(self, x: ArrayLike) -> None:
-        # a copy of DiffSteerTrailer.plot, uses attributes that do not exist
-        # here, see findings
-        self._animation.update(x[:3])  # type: ignore[union-attr]  # show robot
+        """
+        Show the vehicle and trailers, and their hitches, at a state
 
-        theta = x[2]
-        eta = theta + x[3]
-        Q = (
-            x[:2]
-            - self._L1 * (cos(theta), sin(theta))  # type: ignore[attr-defined]
-            - self._L2 * (cos(eta), sin(eta))  # type: ignore[attr-defined]
-        )
-        self._animation_trailer.update(  # type: ignore[attr-defined]
-            np.concatenate((Q, [eta]))
-        )  # show trailer
+        :param x: vehicle and trailer state :math:`(x, y, \\theta, \\delta_i, \\cdots)`
+        :type x: array_like(3+m) where `m` is the number of trailers
+
+        The animation of the vehicle and of each trailer is updated.  The plot has to
+        have been made already, by :meth:`init` or :meth:`animate`.
+
+        .. seealso:: :meth:`poses`
+        """
+        poses, hitches = self.poses(x)
+        if self.vehicle._animation is not None:
+            self.vehicle._animation.update(poses[0])  # show robot
+            self.vehicle._follow_view(poses[0])
+
+        for k, trailer in enumerate(self.trailers):
+            if isinstance(trailer._animation, VehiclePolygon):
+                # show trailer, and the hitch to the vehicle before it
+                trailer._animation.update(poses[k + 1], lead=poses[k], hitch=hitches[k])
+            elif trailer._animation is not None:
+                trailer._animation.update(poses[k + 1])
 
     def deriv(self, x: ArrayLike, u: ArrayLike, limits: bool = True) -> NDArray:
         r"""
@@ -2010,14 +2137,6 @@ if __name__ == "__main__":
     print(vt.deriv([0, 0, 0, 0], [1, 1]))
     vt.run(10)
     print(veh.x_hist)
-
-    # a = rtb.VehiclePolygon(shape="car", color="blue")
-    # t = rtb.VehiclePolygon(shape="car", color="red")
-    # veh = DiffSteerTrailer(animation=a, trailer=t, workspace=10)
-    # veh.control = control
-    # time.sleep(5)
-    # veh.run(10)
-    # print(veh.x_hist)
 
     # a = rtb.VehicleMarker(marker="s", markerfacecolor="b")
     # veh = rtb.Bicycle(animation=a, workspace=10)
