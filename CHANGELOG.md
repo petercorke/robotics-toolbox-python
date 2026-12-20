@@ -109,8 +109,8 @@ needs a newer version to run them.
 **Requirements.** Python 3.11 or later; `spatialmath-python` 1.1.19, `pgraph-python` 1.1.0
 and `rtb-data` 2.0.1. The package builds as a pure wheel without a compiler.
 
-**Contributors.** Sixteen people other than the maintainer contributed to this release,
-fourteen of them for the first time. Thank you.
+**Contributors.** Fifteen people other than the maintainer contributed to this release,
+twelve of them for the first time. Thank you.
 
 
 ## [1.5.0](https://github.com/petercorke/robotics-toolbox-python/compare/v1.4.4...v1.5.0) (2026-10-23)
