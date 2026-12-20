@@ -935,7 +935,7 @@ def jtraj(
         assuming that it is uniformly spaced; the motion starts at ``t[0]`` and
         ends at ``t[-1]``.
 
-    .. versionchanged:: 1.5.1
+    .. versionchanged:: 1.6.0
         A time vector that does not start at zero gives a motion from ``q0`` at
         ``t[0]`` to ``qf`` at ``t[-1]``, as :func:`quintic` does; it previously
         assumed that the time vector starts at zero. A time vector with fewer than
@@ -1052,7 +1052,7 @@ def ctraj(
         - Orientation interpolation is performed using unit-quaternion
           interpolation.
 
-    .. versionchanged:: 1.5.1
+    .. versionchanged:: 1.6.0
         A time vector is normalized over its full range, so a non-zero time
         origin is supported. A time vector with fewer than two samples or a
         zero or non-finite duration raises ``ValueError``.
