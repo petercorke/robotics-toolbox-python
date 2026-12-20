@@ -128,6 +128,44 @@ class RobotBlockTest(unittest.TestCase):
         nt.assert_equal(block.test_output(tau, x=x)[0], q)
         nt.assert_equal(block.getstate0(), x)
 
+    def test_fdyn_qdd_is_always_an_array(self):
+        # bdsim checks that an output keeps its type; qdd used to be None until
+        # the first deriv()
+        robot = rtb.models.DH.Puma560()
+        q = robot.configs["qn"]
+        block = FDyn(robot, q)
+        x = np.r_[q, np.zeros((6,))]
+        tau = [6, 5, 4, 3, 2, 1]
+
+        qdd = block.test_output(tau, x=x)[2]
+        self.assertIsInstance(qdd, np.ndarray)
+        nt.assert_equal(qdd, np.zeros((6,)))
+
+        block.test_deriv(tau, x=x)
+        nt.assert_array_almost_equal(
+            block.test_output(tau, x=x)[2], robot.accel(q, np.zeros((6,)), tau)
+        )
+
+        # a new run starts again from the placeholder
+        block.reset()
+        nt.assert_equal(block.test_output(tau, x=x)[2], np.zeros((6,)))
+
+    def test_fdyn_runs_twice(self):
+        # a diagram with FDyn simulates, twice, with its qdd output watched
+        import bdsim
+
+        robot = rtb.models.DH.Puma560()
+        sim = bdsim.BDSim(graphics=False, animation=False, quiet=True)
+        bd = sim.blockdiagram()
+        tau = bd.CONSTANT([6, 5, 4, 3, 2, 1])
+        fdyn = bd.FDYN(robot, robot.configs["qn"])
+        bd.connect(tau, fdyn)
+        bd.compile()
+
+        first = sim.run(bd, T=0.01, dt=0.001, watch=[fdyn[2]])
+        second = sim.run(bd, T=0.01, dt=0.001, watch=[fdyn[2]])
+        nt.assert_array_almost_equal(first.y, second.y)
+
     @unittest.skip
     def test_fdyn_x(self):
         robot = rtb.models.DH.Puma560()
@@ -145,13 +183,44 @@ class RobotBlockTest(unittest.TestCase):
         nt.assert_equal(block.output()[0], tr2x(robot.fkine(q).A))
         nt.assert_equal(block.getstate0(), x)
 
-    @unittest.skip("cant test bdsim plot blocks")
-    def test_armplot(self):
+    def test_armplot_follows_its_input(self):
+        # the plot made by start() holds the initial pose, so ArmPlot has to
+        # move it, otherwise the arm stays where it started
+        import matplotlib
 
+        matplotlib.use("Agg")
+        import bdsim
+
+        robot = rtb.models.DH.Puma560()
+        q0 = robot.configs["qr"]
+        qf = robot.configs["qz"]
+
+        sim = bdsim.BDSim(graphics=True, animation=False, quiet=True)
+        bd = sim.blockdiagram()
+        traj = bd.JTRAJ(q0, qf, T=1)
+        arm = bd.ARMPLOT(robot, q0=q0)
+        bd.connect(traj[0], arm)
+        bd.compile()
+        sim.run(bd, T=1, dt=0.1)
+
+        # the last link point drawn is where the arm ended up
+        (robot_plot,) = arm.env.robots
+        drawn = np.array(robot_plot.links[-1].get_data_3d())[:, -1]
+        nt.assert_array_almost_equal(drawn, robot.fkine(qf).t, decimal=3)
+        self.assertFalse(np.allclose(drawn, robot.fkine(q0).t))
+
+    def test_armplot_updates_pose_without_graphics(self) -> None:
         robot = rtb.models.ETS.Panda()
         q = robot.configs["qr"]
-
         block = ArmPlot(robot)
+        state = State()
+        state.options.graphics = False
+        block.start(state)
+        self.assertIsNone(block.env)
+
+        # bdsim's notebook backend calls _set_pose even without a plot.
+        block._set_pose(q)
+        nt.assert_array_equal(robot.q, q)
 
 
 class SpatialBlockTest(unittest.TestCase):
@@ -215,6 +284,11 @@ class SpatialBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(block.test_output(t=0)[0], T1)
         nt.assert_array_almost_equal(block.test_output(t=5)[0], T2)
 
+    def test_pose_output_names(self):
+        # an output named like the parameter T could not be reached by name
+        for block in (Point2Tr(), CTraj(SE3(), SE3.Tx(1), T=5)):
+            self.assertEqual(block.pose.port, 0)
+
     def test_trapezoidal(self):
 
         block = Trapezoidal(2, 3, T=5)
@@ -229,6 +303,23 @@ class SpatialBlockTest(unittest.TestCase):
         out = block.test_output(t=5)
         nt.assert_array_almost_equal(out[0], 3)
         nt.assert_array_almost_equal(out[1], 0)
+
+    def test_lspb_deprecated_alias(self):
+        # LSPB was renamed Trapezoidal without an alias, so diagrams made before
+        # the rename, such as RVC3's ploop_test.bd, would not load
+        self.assertTrue(issubclass(LSPB, Trapezoidal))
+
+        with self.assertWarns(FutureWarning):
+            block = LSPB(2, 3, T=5)
+
+        s = State()
+        block.start(s)
+        new = Trapezoidal(2, 3, T=5)
+        new.start(s)
+        for t in (0, 2.5, 5):
+            nt.assert_array_almost_equal(
+                block.test_output(t=t)[0], new.test_output(t=t)[0]
+            )
 
     def test_circlepath(self):
 

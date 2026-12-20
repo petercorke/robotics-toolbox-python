@@ -11,6 +11,8 @@ from roboticstoolbox.tools.trajectory import (
     trapezoidal,
     trapezoidal_func,
     mstraj,
+    cstraj,
+    PoseTrajectory,
 )
 from roboticstoolbox.tools.numerical import jacobian_numerical, hessian_numerical
 from roboticstoolbox.tools.jsingu import jsingu
@@ -40,6 +42,8 @@ __all__ = [
     "xplot",
     "mtraj",
     "mstraj",
+    "cstraj",
+    "PoseTrajectory",
     "jsingu",
     "jacobian_numerical",
     "hessian_numerical",

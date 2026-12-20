@@ -131,6 +131,7 @@ def quintic_polynomials_planner(
     :param MAX_T: maximum path time [s]
     :raises NoPathError: no path time in the range meets the acceleration
         and jerk limits
+    :raises ValueError: ``dt`` is not positive and finite
     :return: time, path, velocity, acceleration and jerk
     :rtype: tuple(list, ndarray(N,3), list, list, list)
 
@@ -139,6 +140,9 @@ def quintic_polynomials_planner(
     their limits is used.  The path is :math:`(x, y, \\theta)` for each time
     step.
     """
+
+    if not math.isfinite(dt) or dt <= 0:
+        raise ValueError("dt must be a positive finite number")
 
     vxs = sv * math.cos(syaw)
     vys = sv * math.sin(syaw)
@@ -164,7 +168,8 @@ def quintic_polynomials_planner(
 
         time, rx, ry, ryaw, rv, ra, rj = [], [], [], [], [], [], []
 
-        for t in np.arange(0.0, T + dt, dt):
+        samples = np.arange(0.0, T, dt)
+        for t in np.r_[samples[samples < T], T]:
             time.append(t)
             rx.append(xqp.calc_point(t))
             ry.append(yqp.calc_point(t))
@@ -206,8 +211,6 @@ def quintic_polynomials_planner(
 # ====================== RTB wrapper ============================= #
 
 
-# Copyright (c) 2022 Peter Corke: https://github.com/petercorke/robotics-toolbox-python
-# Released under the MIT license: https://github.com/AtsushiSakai/PythonRobotics/blob/master/LICENSE
 class QuinticPolyStatus(NamedTuple):
     """Time, velocity, acceleration and jerk along the path"""
 
@@ -251,10 +254,12 @@ class QuinticPolyPlanner(PlannerBase):
 
     that meets the given constraints.  Trajectory time is given as a range.
 
-    :reference: "Local Path Planning And Motion Control For AGV In
-        Positioning",  Takahashi, T. Hongo, Y. Ninomiya and G.
-        Sugimoto; Proceedings. IEEE/RSJ International Workshop on
-        Intelligent Robots and Systems (IROS '89)  doi: 10.1109/IROS.1989.637936
+    .. rubric:: References
+
+    "Local Path Planning And Motion Control For AGV In
+    Positioning",  Takahashi, T. Hongo, Y. Ninomiya and G.
+    Sugimoto; Proceedings. IEEE/RSJ International Workshop on
+    Intelligent Robots and Systems (IROS '89)  doi: 10.1109/IROS.1989.637936
 
     .. note:: The path time is searched in the interval [``min_t``, ``max_t``] in steps
         of ``min_t``.

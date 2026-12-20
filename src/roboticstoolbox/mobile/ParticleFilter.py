@@ -15,7 +15,6 @@ from typing import Any, NamedTuple
 
 import matplotlib.pyplot as plt
 import numpy as np
-import scipy as sp
 import spatialmath.base as smb
 from matplotlib import animation
 from matplotlib.axes import Axes
@@ -25,7 +24,11 @@ from roboticstoolbox.mobile import VehicleBase
 from roboticstoolbox.mobile.landmarkmap import LandmarkMap
 from roboticstoolbox.mobile.sensors import RangeBearingSensor
 from roboticstoolbox.mobile.workspace import WorkspaceLike, resolve_workspace
-from roboticstoolbox.tools.plot import apply_block
+from roboticstoolbox.tools.plot import (
+    _check_animation_output,
+    _render_animation,
+    apply_block,
+)
 from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 """
@@ -487,6 +490,7 @@ class ParticleFilter:
             :meth:`plot_xy`
         """
 
+        _check_animation_output(format, file)
         fig, ax = plt.subplots()
 
         nframes = round(T / self.robot.dt)
@@ -501,35 +505,7 @@ class ParticleFilter:
             blit=False,
             repeat=False,
         )
-        # anim._interval = self.dt*1000/2
-        # anim._repeat = True
-        ret = None
-        if format == "html":
-            ret = anim.to_html5_video()  # convert to embeddable HTML5 animation
-        elif format == "jshtml":
-            ret = anim.to_jshtml()  # convert to embeddable Javascript/HTML animation
-        elif format in ("gif", "mp4"):
-            if file is None:
-                raise ValueError(f"format {format!r} needs a file name")
-            fps = round(1 / self.robot.dt)
-            if format == "gif":
-                writer: animation.AbstractMovieWriter = animation.PillowWriter(fps=fps)
-            else:
-                writer = animation.FFMpegWriter(fps=fps)  # mp4/H264
-            anim.save(file, writer=writer)
-            ret = None
-        elif format is None:
-            # return the anim object
-            return anim
-        else:
-            raise ValueError("unknown format")
-
-        if ret is not None and file is not None:
-            with open(file, "w") as f:
-                f.write(ret)
-            ret = None
-        plt.close(fig)
-        return ret
+        return _render_animation(anim, fig, format, file, self.robot.dt)
         # self._init(x0=x0)
 
         # # anim = Animate(opt.movie)
@@ -696,21 +672,15 @@ class ParticleFilter:
         #
         # particles with large weights will occupy a greater percentage of the
         # y axis in a cummulative plot
-        cdf = np.cumsum(self.weight) / self.weight.sum()
+        cdf = np.cumsum(self.weight)
+        cdf = cdf / cdf[-1]
 
         # so randomly (uniform) choosing y values is more likely to correspond to
         # better particles...
         iselect = self.random.uniform(0, 1, size=(self.nparticles,))
 
         # find the particle that corresponds to each y value (just a look up)
-        interpfun = sp.interpolate.interp1d(
-            cdf,
-            np.arange(self.nparticles),
-            assume_sorted=True,
-            kind="nearest",
-            fill_value="extrapolate",
-        )
-        inextgen = interpfun(iselect).astype(int)
+        inextgen = np.searchsorted(cdf, iselect, side="right")
 
         # copy selected particles for next generation..
         self.x = self.x[inextgen, :]

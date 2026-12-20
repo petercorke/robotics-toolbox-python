@@ -18,11 +18,14 @@ import pgraph
 import scipy.sparse
 import scipy.sparse.linalg
 import spatialmath.base as smb
+from matplotlib.lines import Line2D
+from matplotlib.patches import FancyArrowPatch
 from progress.bar import FillingCirclesBar
 from spatialmath import SE2
 
 import roboticstoolbox as rtb
 from roboticstoolbox.mobile.OccGrid import BaseOccupancyGrid
+from roboticstoolbox.tools.plot import _merge_style
 from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 #: default Matplotlib style of the vertices and edges drawn by :meth:`PoseGraph.plot`,
@@ -42,6 +45,11 @@ class PGVertex(pgraph.Vertex):
     :param index: index of the vertex in the graph, in order of creation
     :param kwargs: options passed to :class:`pgraph.Vertex`
     """
+
+    # the lidar scan, only present if the graph was loaded with lidar=True
+    range: NDArray
+    theta: NDArray
+    time: float
 
     def __init__(self, type: str, index: int, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -88,8 +96,8 @@ class PGEdge(pgraph.Edge):
         #  A:	 d e_k(x) / d(x_i)
         #  B:	 d e_k(x) / d(x_j)
         v = self.endpoints
-        v_i = v[0].coord
-        v_j = v[1].coord
+        v_i = cast(NDArray, v[0].coord)
+        v_j = cast(NDArray, v[1].coord)
         z_ij = self.mean
 
         # compute the homoeneous transforms of the previous solutions
@@ -159,13 +167,13 @@ class PoseGraph:
         >>> pg = PoseGraph("data/pg1.g2o")
         >>> pg.optimize(iterations=3)
 
-    :references:
+    .. rubric:: References
 
-        - Robotics, Vision & Control for Python, §6.5, P. Corke, Springer 2023.
-        - A Tutorial on Graph-Based SLAM,
-          G. Grisetti, R. Kümmerle, C. Stachniss and W. Burgard,
-          in IEEE Intelligent Transportation Systems Magazine,
-          vol. 2, no. 4, pp. 31-43, winter 2010, doi: 10.1109/MITS.2010.939925.
+    - Robotics, Vision & Control for Python, §6.5, P. Corke, Springer 2023.
+    - A Tutorial on Graph-Based SLAM,
+      G. Grisetti, R. Kümmerle, C. Stachniss and W. Burgard,
+      in IEEE Intelligent Transportation Systems Magazine,
+      vol. 2, no. 4, pp. 31-43, winter 2010, doi: 10.1109/MITS.2010.939925.
 
     .. seealso:: :meth:`optimize` :meth:`plot` :meth:`scanmap`
     """
@@ -442,7 +450,7 @@ class PoseGraph:
         """
         if pause <= 0:
             raise ValueError("pause must be greater than zero")
-        style = dict(markersize=10) | kwargs
+        style = _merge_style({"markersize": 10}, kwargs, Line2D)
         for i in smb.getvector(n):
             x, y = self.scanxy(int(i))
             plt.plot(x, y, ".", **style)
@@ -458,7 +466,7 @@ class PoseGraph:
             landmark, as stored in the graph so that it reflects any optimization
         :rtype: ndarray(3) or ndarray(2)
         """
-        return self._vertex(i).coord
+        return cast(NDArray, self._vertex(i).coord)
 
     def time(self, i: int) -> float:
         """
@@ -473,8 +481,8 @@ class PoseGraph:
 
     def plot(
         self,
-        vertex_style: dict[str, Any] | None = None,
-        edge_style: dict[str, Any] | None = None,
+        vertex_style: dict[str, Any] | str | None = None,
+        edge_style: dict[str, Any] | str | None = None,
         *,
         vopt: dict[str, Any] | None = None,
         eopt: dict[str, Any] | None = None,
@@ -483,10 +491,10 @@ class PoseGraph:
         """
         Plot the pose graph
 
-        :param vertex_style: Matplotlib options for the vertices, merged over
-            :data:`VERTEX_STYLE`
-        :param edge_style: Matplotlib options for the edges, merged over
-            :data:`EDGE_STYLE`
+        :param vertex_style: Matplotlib options or a format string for the
+            vertices, merged over :data:`VERTEX_STYLE`
+        :param edge_style: Matplotlib options or a format string, without a
+            marker, for the edges, merged over :data:`EDGE_STYLE`
         :param vopt: deprecated, use ``vertex_style``
         :param eopt: deprecated, use ``edge_style``
         :param kwargs: options passed to ``pgraph.UGraph.plot``
@@ -494,6 +502,10 @@ class PoseGraph:
         .. deprecated:: 1.5.0
             ``vopt`` and ``eopt`` are deprecated, use ``vertex_style`` and
             ``edge_style``.
+
+        .. versionchanged:: 1.6.0
+            ``vertex_style`` and ``edge_style`` accept a MATLAB-style format
+            string, such as ``"go"``.
 
         .. seealso:: :meth:`optimize`
         """
@@ -524,8 +536,8 @@ class PoseGraph:
         self.graph.plot(
             color_components=False,
             force_2d=True,
-            vertex_opt=VERTEX_STYLE | (vertex_style or {}),
-            edge_opt=EDGE_STYLE | (edge_style or {}),
+            vertex_opt=_merge_style(VERTEX_STYLE, vertex_style, Line2D),
+            edge_opt=_merge_style(EDGE_STYLE, edge_style, FancyArrowPatch),
             **kwargs,
         )
         plt.xlabel("x")
@@ -618,8 +630,8 @@ class PoseGraph:
         iterations: int = 10,
         animate: bool = False,
         retain: bool = True,
-        vertex_style: dict[str, Any] | None = None,
-        edge_style: dict[str, Any] | None = None,
+        vertex_style: dict[str, Any] | str | None = None,
+        edge_style: dict[str, Any] | str | None = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -629,9 +641,10 @@ class PoseGraph:
         :param animate: show the graph after each iteration, defaults to False
         :param retain: retain the graph of each iteration in the animation, in
             increasingly dark gray, defaults to True
-        :param vertex_style: Matplotlib options for the vertices when animating
-        :param edge_style: Matplotlib options for the edges when animating, the
-            color is set by ``retain``
+        :param vertex_style: Matplotlib options or a format string for the
+            vertices when animating
+        :param edge_style: Matplotlib options or a format string, without a
+            marker, for the edges when animating, the color is set by ``retain``
         :param kwargs: options passed to ``pgraph.UGraph.plot`` when animating
         :raises NotImplementedError: the graph has landmark vertices
 
@@ -639,13 +652,17 @@ class PoseGraph:
             ``vopt`` and ``eopt`` are deprecated, use ``vertex_style`` and
             ``edge_style``.
 
+        .. versionchanged:: 1.6.0
+            ``vertex_style`` and ``edge_style`` accept a MATLAB-style format
+            string, such as ``"go"``.
+
         Each iteration solves the linearized least-squares problem for a
         correction to all the poses, which are updated in place.  Iteration
         stops early if the total error does not decrease.
 
         .. seealso:: :meth:`linearize_and_solve` :meth:`plot`
         """
-        if any(v.type == "landmark" for v in self.graph):
+        if any(v.type == "landmark" for v in cast(list[PGVertex], list(self.graph))):
             raise NotImplementedError("optimize does not support landmark vertices")
 
         for old, new in (("vopt", "vertex_style"), ("eopt", "edge_style")):
@@ -662,10 +679,12 @@ class PoseGraph:
                     edge_style = value
 
         eprev = math.inf
-        eo = edge_style or {}
-
-        if animate and retain:
-            colors = plt.cm.Greys(np.linspace(0.3, 1, iterations))
+        if animate:
+            eo = _merge_style({}, edge_style, FancyArrowPatch)
+            if vertex_style is not None:
+                kwargs["vertex_opt"] = _merge_style({}, vertex_style, Line2D)
+            if retain:
+                colors = plt.cm.Greys(np.linspace(0.3, 1, iterations))
 
         for i in range(iterations):
             if animate:
@@ -679,8 +698,6 @@ class PoseGraph:
                     eopt = eo
                 else:
                     eopt = {**eo, **dict(color=tuple(colors[i, :]), label=i)}
-                if vertex_style is not None:
-                    kwargs["vertex_opt"] = vertex_style
                 self.graph.plot(
                     edge_opt=eopt,
                     force_2d=True,
@@ -722,7 +739,7 @@ class PoseGraph:
         b = np.zeros((g.n * 3, 1))
 
         etotal = 0
-        for edge in g.edges():
+        for edge in cast(list[PGEdge], g.edges()):
             e, A, B = edge.linear_factors()
             omega = edge.info
 
@@ -733,7 +750,7 @@ class PoseGraph:
             Hij = A.T @ omega @ B
             Hjj = B.T @ omega @ B
 
-            v = edge.endpoints
+            v = cast(tuple[PGVertex, PGVertex], edge.endpoints)
             i = v[0].index
             j = v[1].index
 
@@ -778,11 +795,12 @@ class PoseGraph:
         deltax = scipy.sparse.linalg.spsolve(SH, b)  # SH \ b
 
         # split the increments in nice 3x1 vectors and sum them up to the original matrix
-        for vertex in g:
+        for vertex in cast(list[PGVertex], list(g)):
             i = vertex.index * 3
-            vertex.coord += deltax[i : i + 3]
+            coord = cast(NDArray, vertex.coord)
+            coord += deltax[i : i + 3]
             # normalize the angles between -PI and PI
-            vertex.coord[2] = smb.angdiff(vertex.coord[2])
+            coord[2] = smb.angdiff(coord[2])
 
         if self.verbose:
             dt = time.time() - t0

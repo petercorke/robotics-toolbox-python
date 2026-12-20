@@ -99,23 +99,24 @@ class DHLink(Link):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
-    :references:
-        - Robotics, Vision & Control, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
+
+    - Robotics, Vision & Control, P. Corke, Springer 2023, Chap 7.
 
     """
 
@@ -710,19 +711,19 @@ class RevoluteDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the :class:`DHLink` class for a revolute joint that holds all
@@ -732,8 +733,9 @@ class RevoluteDH(DHLink):
     :math:`\underbrace{\mathbf{T}_{rz}(q_i)}_{\mbox{variable}} \cdot \mathbf{T}_{tz}(d_i) \cdot \mathbf{T}_{tx}(a_i) \cdot \mathbf{T}_{rx}(\alpha_i)`
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
 
     .. seealso:: :func:`PrismaticDH`, :func:`DHLink`, :func:`RevoluteMDH`
     """
@@ -779,19 +781,19 @@ class PrismaticDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a prismatic joint that holds all
@@ -801,8 +803,9 @@ class PrismaticDH(DHLink):
     :math:`\mathbf{T}_{rz}(\theta_i) \cdot \underbrace{\mathbf{T}_{tz}(q_i)}_{\mbox{variable}} \cdot \mathbf{T}_{tx}(a_i) \cdot \mathbf{T}_{rx}(\alpha_i)`
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
 
     .. seealso:: :func:`RevoluteDH`, :func:`DHLink`, :func:`PrismaticMDH`
     """
@@ -848,19 +851,19 @@ class RevoluteMDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a revolute joint that holds all
@@ -873,8 +876,9 @@ class RevoluteMDH(DHLink):
 
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
 
     .. seealso:: :func:`PrismaticMDH`, :func:`DHLink`, :func:`RevoluteDH`
     """
@@ -920,19 +924,19 @@ class PrismaticMDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a prismatic joint that holds all
@@ -945,8 +949,9 @@ class PrismaticMDH(DHLink):
 
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
 
     .. seealso:: :func:`RevoluteMDH`, :func:`DHLink`, :func:`PrismaticDH`
     """

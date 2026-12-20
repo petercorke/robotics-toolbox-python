@@ -11,9 +11,10 @@ import warnings
 from typing import Any
 
 import matplotlib.pyplot as plt
-from roboticstoolbox.tools.plot import apply_block
+from roboticstoolbox.tools.plot import _merge_style, apply_block
 import numpy as np
 from matplotlib import colormaps
+from matplotlib.lines import Line2D
 from spatialmath import base
 from spatialmath.base.types import ArrayLike2
 
@@ -34,9 +35,11 @@ class DistanceTransformPlanner(PlannerBase):
     :param metric: distance metric, one of: "euclidean" [default], "manhattan"
         ("cityblock" is a synonym)
     :param distance: deprecated, use ``metric``
+    :param connectivity: number of path neighbours, 4 or 8, defaults to 8
     :param kwargs: common planner options, see :class:`PlannerBase`
     :raises ValueError: ``metric`` is not recognised, or ``metric`` and
-        ``distance`` are both given and are different
+        ``distance`` are both given and are different, or ``connectivity``
+        is not an integer equal to 4 or 8
 
     .. deprecated:: 1.5.0
         ``distance`` is deprecated, use ``metric``.  It was never an argument
@@ -53,8 +56,11 @@ class DistanceTransformPlanner(PlannerBase):
 
     Creates a planner that finds the path between two points in the 2D grid
     using omnidirectional motion and avoiding occupied cells.  The path
-    comprises a set of 4- or 8-way connected points in adjacent cells.  Also
-    known as the wavefront, grassfire or brushfire planning algorithm.
+    comprises a set of 8-way connected points by default, preserving the
+    paths in the book for both distance metrics.  Set ``connectivity=4`` to
+    restrict both the distance transform and the path to horizontal and
+    vertical moves.  These moves have the same cost for either metric.
+    Also known as the wavefront, grassfire or brushfire planning algorithm.
 
     The map is described by a 2D occupancy ``occgrid`` whose elements are zero
     if traversable or nonzero if untraversable, ie. an obstacle.
@@ -90,6 +96,7 @@ class DistanceTransformPlanner(PlannerBase):
         metric: str = "euclidean",
         *,
         distance: str | None = None,
+        connectivity: int = 8,
         **kwargs: Any,
     ) -> None:
         if distance is not None:
@@ -105,9 +112,15 @@ class DistanceTransformPlanner(PlannerBase):
             metric = distance
         if metric.lower() not in METRICS:
             raise ValueError(f"unknown metric {metric!r}, must be one of {METRICS}")
+        if not isinstance(connectivity, (int, np.integer)) or connectivity not in (
+            4,
+            8,
+        ):
+            raise ValueError("connectivity must be an integer equal to 4 or 8")
 
         super().__init__(occgrid=occgrid, ndims=2, **kwargs)
         self._metric = metric
+        self._connectivity = int(connectivity)
         self._distancemap: NDArray | None = None
 
     @property
@@ -118,6 +131,15 @@ class DistanceTransformPlanner(PlannerBase):
         :return: the metric, either "euclidean" or "manhattan"
         """
         return self._metric
+
+    @property
+    def connectivity(self) -> int:
+        """
+        Get the number of path neighbours
+
+        :return: 4 for axial moves, or 8 to include diagonal moves
+        """
+        return self._connectivity
 
     @property
     def distancemap(self) -> NDArray | None:
@@ -188,7 +210,7 @@ class DistanceTransformPlanner(PlannerBase):
             distancexform(
                 self.occgrid.grid,
                 goal=self.occgrid.w2g(self._goal),
-                metric=self._metric,
+                metric="manhattan" if self._connectivity == 4 else self._metric,
                 animate=animate,
                 summary=summary,
             )
@@ -316,6 +338,8 @@ class DistanceTransformPlanner(PlannerBase):
             ],
             dtype=int,
         )
+        if self._connectivity == 4:
+            directions = directions[np.abs(directions).sum(axis=1) == 1]
 
         assert self.occgrid is not None and self._goal is not None  # nosec B101: narrows the type for mypy
         self.validate_endpoint(position)
@@ -352,7 +376,7 @@ class DistanceTransformPlanner(PlannerBase):
     def plot_3d(
         self,
         path: NDArray | None = None,
-        path_style: dict[str, Any] | None = None,
+        path_style: dict[str, Any] | str | None = None,
         block: bool | None = True,
         *,
         ls: dict[str, Any] | None = None,
@@ -362,8 +386,8 @@ class DistanceTransformPlanner(PlannerBase):
 
         :param path: robot path, one point per row, defaults to None
         :type path: ndarray(N,2)
-        :param path_style: dictionary of Matplotlib line options for the path,
-            defaults to None
+        :param path_style: dictionary of Matplotlib line options, or a format
+            string such as ``"r--"``, for the path, defaults to None
         :param block: ``None`` leaves showing the figure to the environment (no
             ``plt.show`` call), ``False`` shows it and returns at once, ``True`` shows
             it and waits until it is closed; ignored by notebook backends,
@@ -378,6 +402,9 @@ class DistanceTransformPlanner(PlannerBase):
 
         .. deprecated:: 1.5.0
             ``ls`` is deprecated, use ``path_style``.
+
+        .. versionchanged:: 1.6.0
+            ``path_style`` accepts a MATLAB-style format string, such as ``"r--"``.
 
         .. warning:: The visualization is poor because of Matplotlib's poor hidden
             line/surface handling.
@@ -414,7 +441,8 @@ class DistanceTransformPlanner(PlannerBase):
             # k = sub2ind(np.shape(self._distancemap), p[:, 1], p[:, 0])
             cells = np.array([self.occgrid.w2g(p) for p in path])
             height = distance[cells[:, 1], cells[:, 0]]
-            ax.plot(path[:, 0], path[:, 1], height, **(path_style or {}))
+            style = _merge_style({}, path_style, Line2D)
+            ax.plot(path[:, 0], path[:, 1], height, **style)
 
         plt.xlabel("x")
         plt.ylabel("y")

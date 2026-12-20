@@ -12,11 +12,14 @@ import warnings
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from matplotlib.lines import Line2D
+from matplotlib.patches import FancyArrowPatch
 from pgraph import UGraph
 from spatialmath.base.types import ArrayLike2
 
 from roboticstoolbox.mobile.OccGrid import BinaryOccupancyGrid
 from roboticstoolbox.mobile.PlannerBase import NoPathError, PlannerBase
+from roboticstoolbox.tools.plot import _merge_style
 from roboticstoolbox.tools.types import NDArray
 
 if TYPE_CHECKING:
@@ -165,6 +168,8 @@ class PRMPlanner(PlannerBase):
         graph = self._graph
         if occgrid is None or graph is None:
             raise ValueError("no occupancy grid or graph")
+        if npoints > 0 and np.all(occgrid.grid):
+            raise NoPathError("occupancy grid has no free cells")
 
         self.progress_start(npoints)
 
@@ -246,6 +251,8 @@ class PRMPlanner(PlannerBase):
         :param dist_thresh: distance threshold, defaults to ``dist_thresh`` given
             to constructor
         :param animate: deprecated, animating the planning is not implemented
+        :raises NoPathError: points were requested but the occupancy grid has
+            no free cells
 
         Create a probabilistic roadmap.  This is a graph connecting points
         randomly selected from the free space of the occupancy grid. Edges are
@@ -329,7 +336,11 @@ class PRMPlanner(PlannerBase):
         vgoal, _ = self.graph.closest(self.goal)
 
         # find A* path through the roadmap
-        out = self.graph.path_Astar(vstart, vgoal)
+        out = (
+            self.graph.path_Astar(vstart, vgoal)
+            if vstart is not None and vgoal is not None
+            else None
+        )
         if out is None:
             raise NoPathError("no path found through the roadmap")
         path = [v.coord for v in out[0]]
@@ -342,8 +353,8 @@ class PRMPlanner(PlannerBase):
     def plot(
         self,
         *args: Any,
-        vertex_style: dict[str, Any] | None = None,
-        edge_style: dict[str, Any] | None = None,
+        vertex_style: dict[str, Any] | str | None = None,
+        edge_style: dict[str, Any] | str | None = None,
         vertex: dict[str, Any] | None = None,
         edge: dict[str, Any] | None = None,
         **kwargs: Any,
@@ -352,10 +363,10 @@ class PRMPlanner(PlannerBase):
         Plot PRM path
 
         :param args: positional arguments passed to :meth:`PlannerBase.plot`
-        :param vertex_style: Matplotlib options for the vertices, merged over
-            :data:`VERTEX_STYLE`
-        :param edge_style: Matplotlib options for the edges, merged over
-            :data:`EDGE_STYLE`
+        :param vertex_style: Matplotlib options or a format string for the
+            vertices, merged over :data:`VERTEX_STYLE`
+        :param edge_style: Matplotlib options or a format string, without a
+            marker, for the edges, merged over :data:`EDGE_STYLE`
         :param vertex: deprecated, use ``vertex_style``
         :param edge: deprecated, use ``edge_style``
         :param kwargs: keyword arguments passed to :meth:`PlannerBase.plot`
@@ -371,6 +382,10 @@ class PRMPlanner(PlannerBase):
         .. deprecated:: 1.5.0
             ``vertex`` and ``edge`` are deprecated, use ``vertex_style`` and
             ``edge_style``.
+
+        .. versionchanged:: 1.6.0
+            ``vertex_style`` and ``edge_style`` accept a MATLAB-style format
+            string, such as ``"go"``.
 
         .. seealso:: :meth:`PlannerBase.plot` ``plot``
         """
@@ -399,8 +414,8 @@ class PRMPlanner(PlannerBase):
         # add the roadmap graph
         self._graph.plot(
             labels=False,
-            vertex_opt=VERTEX_STYLE | (vertex_style or {}),
-            edge_opt=EDGE_STYLE | (edge_style or {}),
+            vertex_opt=_merge_style(VERTEX_STYLE, vertex_style, Line2D),
+            edge_opt=_merge_style(EDGE_STYLE, edge_style, FancyArrowPatch),
             ax=ax,
         )
         return ax

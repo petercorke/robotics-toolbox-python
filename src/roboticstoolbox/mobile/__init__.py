@@ -1,5 +1,12 @@
 # motion models
-from roboticstoolbox.mobile.Vehicle import VehicleBase, Bicycle, Unicycle, DiffSteer
+from roboticstoolbox.mobile.Vehicle import (
+    VehicleBase,
+    Bicycle,
+    Unicycle,
+    DiffSteer,
+    VehicleTrailer,
+    Trailer,
+)
 
 
 # planners
@@ -42,6 +49,8 @@ __all__ = [
     "Bicycle",
     "Unicycle",
     "DiffSteer",
+    "VehicleTrailer",
+    "Trailer",
     "VehicleAnimationBase",
     "VehicleMarker",
     "VehiclePolygon",
@@ -58,6 +67,7 @@ __all__ = [
     "VehicleDriverBase",
     "RandomPath",
     "PurePursuit",
+    "goal_error",
     "LandmarkMap",
     "SensorBase",
     "RangeBearingSensor",

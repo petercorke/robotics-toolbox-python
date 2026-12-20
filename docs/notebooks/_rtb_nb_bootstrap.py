@@ -6,7 +6,8 @@ JupyterLite (Pyodide/WASM, in-browser).
 
 This file is the single source of truth for that logic. Every notebook's own
 bootstrap cell is a generated copy of this file's content, produced by
-sync_bootstrap.py -- see docs/notebooks/README.md for the full explanation.
+the notebooks-sync-bootstrap hook from rvc-ecosystem -- see
+docs/notebooks/README.md for the full explanation.
 """
 
 import subprocess
@@ -35,14 +36,6 @@ async def ensure_installed(extras: tuple[str, ...] | list[str] = ()) -> bool:
 
             install = micropip.install
 
-        # spatialmath-python <= 1.1.18 lists pre-commit (a dev tool) as a runtime
-        # dependency; its virtualenv requires packaging>=26.3, which conflicts with
-        # the packaging 24.2 built into Pyodide, so a normal resolve fails.  Install
-        # it without dependencies first: it is then already satisfied when the
-        # toolbox's own dependencies are resolved below.  Remove this line once a
-        # spatialmath release without that dependency is out
-        # (rai-opensource/spatialmath-python#250).
-        await install("spatialmath-python", deps=False)
         await install("ipympl")
         if "ik" in extras:
             # SymPy is one of Pyodide's own packages.  python-flint is not installed:

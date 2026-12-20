@@ -10,9 +10,15 @@ import warnings
 from typing import Any, NamedTuple
 
 import matplotlib.pyplot as plt
-from roboticstoolbox.tools.plot import apply_block
+from roboticstoolbox.tools.plot import (
+    _check_animation_output,
+    _merge_style,
+    _render_animation,
+    apply_block,
+)
 import numpy as np
 from matplotlib import animation
+from matplotlib.lines import Line2D
 from scipy.linalg import block_diag
 from scipy.stats.distributions import chi2
 from spatialmath import SE2, base
@@ -747,6 +753,7 @@ class EKF:
             :meth:`run_animation`
         """
 
+        _check_animation_output(format, file)
         fig, ax = plt.subplots()
 
         def init() -> None:
@@ -772,39 +779,7 @@ class EKF:
             repeat=False,
         )
 
-        ret = None
-        if format == "html":
-            ret = anim.to_html5_video()  # convert to embeddable HTML5 animation
-        elif format == "jshtml":
-            ret = anim.to_jshtml()  # convert to embeddable Javascript/HTML animation
-        elif format == "gif":
-            if file is None:
-                raise ValueError("file is required for gif format")
-            anim.save(
-                file,
-                writer=animation.PillowWriter(fps=1 / self.robot.dt),  # type: ignore[arg-type]
-            )  # convert to GIF
-            ret = None
-        elif format == "mp4":
-            if file is None:
-                raise ValueError("file is required for mp4 format")
-            anim.save(
-                file,
-                writer=animation.FFMpegWriter(fps=1 / self.robot.dt),  # type: ignore[arg-type]
-            )  # convert to mp4/H264
-            ret = None
-        elif format == None:
-            # return the anim object
-            return anim
-        else:
-            raise ValueError("unknown format")
-
-        if ret is not None and file is not None:
-            with open(file, "w") as f:
-                f.write(ret)
-            ret = None
-        plt.close(fig)
-        return ret
+        return _render_animation(anim, fig, format, file, self.robot.dt)
 
     def step(self, pause: bool = False) -> None:
         """
@@ -1318,8 +1293,8 @@ class EKF:
 
     def plot_map(
         self,
-        marker_style: dict[str, Any] | None = None,
-        ellipse_style: dict[str, Any] | None = None,
+        marker_style: dict[str, Any] | str | None = None,
+        ellipse_style: dict[str, Any] | str | None = None,
         confidence: float = 0.95,
         block: bool | None = None,
         *,
@@ -1329,11 +1304,12 @@ class EKF:
         """
         Plot estimated landmarks
 
-        :param marker_style: Matplotlib options for the landmark marker, defaults
-            to a red ``+``
-        :param ellipse_style: options passed to
-            :func:`~spatialmath.base.graphics.plot_ellipse`, ellipses are drawn
-            only if this is given
+        :param marker_style: Matplotlib options for the landmark marker, which
+            replace the default red ``+``, or a format string such as ``"bo"``,
+            which is merged over it
+        :param ellipse_style: options or a format string such as ``"g--"``
+            passed to :func:`~spatialmath.base.graphics.plot_ellipse`, ellipses
+            are drawn only if this is given
         :param confidence: ellipse confidence interval, defaults to 0.95
         :param block: ``None`` leaves showing the figure to the environment (no
             ``plt.show`` call), ``False`` shows it and returns at once, ``True`` shows
@@ -1348,6 +1324,10 @@ class EKF:
         .. deprecated:: 1.5.0
             ``marker`` and ``ellipse`` are deprecated, use ``marker_style`` and
             ``ellipse_style``.
+
+        .. versionchanged:: 1.6.0
+            ``marker_style`` and ``ellipse_style`` accept a MATLAB-style format
+            string, such as ``"bo"``.
 
         .. versionchanged:: 1.5.0
             Each ellipse is now drawn with the covariance of its own landmark.
@@ -1373,13 +1353,16 @@ class EKF:
             elif new == "ellipse_style" and ellipse_style is None:
                 ellipse_style = value
 
-        if marker_style is None:
-            marker_style = {
+        # a dict of options replaces the default marker, a format string is
+        # merged over it, so that "b" is a blue + and not a blue line
+        if marker_style is None or isinstance(marker_style, str):
+            default = {
                 "marker": "+",
                 "markersize": 10,
                 "markerfacecolor": "red",
                 "linewidth": 0,
             }
+            marker_style = _merge_style(default, marker_style, Line2D)
 
         xm = self._x_est
         P = self._P_est
@@ -1393,6 +1376,7 @@ class EKF:
 
         # add an ellipse for each landmark, using its 2x2 block of the covariance
         if ellipse_style is not None:
+            ellipse_style = _merge_style({}, ellipse_style, Line2D)
             for i in range(len(xm)):
                 Pi = P[2 * i : 2 * i + 2, 2 * i : 2 * i + 2]
                 # put ellipse in the legend only once
@@ -1492,15 +1476,15 @@ class EKF:
 
         .. seealso:: :func:`~spatialmath.base.transforms2d.points2tr2`
         """
-        p = []
-        q = []
+        p_list = []
+        q_list = []
 
         for lm_id in self._landmarks.keys():
-            p.append(map[lm_id])
-            q.append(self.landmark_x(lm_id))
+            p_list.append(map[lm_id])
+            q_list.append(self.landmark_x(lm_id))
 
-        p = np.array(p).T
-        q = np.array(q).T
+        p = np.array(p_list).T
+        q = np.array(q_list).T
 
         T = base.points2tr2(p, q)
         return SE2(T)

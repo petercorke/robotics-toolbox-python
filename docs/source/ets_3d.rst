@@ -140,7 +140,9 @@ and the name that is displayed.
    >>> e, e.jindex, e.isflip
    >>> e = ET.Rz("-q1")             # a leading minus flips the joint
    >>> e, e.jindex, e.isflip
-   >>> e = ET.Rz("theta2")          # any name, the first number is the index
+   >>> e = ET.Rz("theta2")          # any name, the last number is the index
+   >>> e, e.jindex
+   >>> e = ET.Rz("UR5q2")           # digits that are part of the name are fine
    >>> e, e.jindex
    >>> e = ET.Rz("A1_")             # trailing underscore: counts from one
    >>> e, e.jindex
@@ -159,8 +161,9 @@ A whole robot can be written with names that match its documentation.
 
 The rules are:
 
-- the first number in the string is the joint index, so ``"q0"`` is joint 0
-  and ``"theta2"`` is joint 2; ``"q(3)"`` and ``"θ_3"`` are joint 3
+- the last number in the string is the joint index, so ``"q0"`` is joint 0
+  and ``"theta2"`` is joint 2; ``"q(3)"`` and ``"θ_3"`` are joint 3, and
+  ``"UR5q2"`` is joint 2, since the ``5`` is part of the name
 - a leading ``-`` (or the Unicode minus sign ``−``) negates the joint
   variable, ``flip``, so ``"-q1"`` is joint 1, flipped.  A leading ``+`` is
   ignored
@@ -175,12 +178,38 @@ The rules are:
 
 The name is shown when the transform is displayed, ``Rz(A1)``.
 
+The name is kept as the text around the number, and the number shown is always the
+joint's current ``jindex``.  If the index changes, the name changes with it, and
+the sign, the brackets and the counting from one are kept.
+
+.. runblock:: pycon
+
+   >>> from roboticstoolbox import ET
+   >>> e = ET.Rz("q3")
+   >>> e, e.jindex
+   >>> e.jindex = 7                 # the name follows the index
+   >>> e, e.jindex
+   >>> e = ET.Rz("-q(2)")           # the sign and the brackets are kept
+   >>> e.jindex = 7
+   >>> e, e.jindex, e.isflip
+   >>> e = ET.Rz("A1_")             # counts from one, so is shown from one
+   >>> e.jindex = 6
+   >>> e, e.jindex
+   >>> e = ET.Rz("joint")           # no number, nothing to follow
+   >>> e.jindex = 6
+   >>> e, e.jindex
+
 .. note:: A robot built from names ``"A1"`` to ``"A6"``, without the
     underscores, has joint indices 1 to 6, and is rejected as the index 6 is
     out of range for 6 joints.
 
 .. versionchanged:: 1.5.0
     A trailing underscore, and the Unicode minus sign, are accepted.
+
+.. versionchanged:: 1.6.0
+    The index is the last number in the name, it was the first, so ``"UR5q2"`` is
+    joint 2.  The name that is displayed follows the joint's ``jindex``, it was
+    the text as written, so a name did not change when the index was set.
 
 Details
 ^^^^^^^

@@ -10,7 +10,7 @@ import os
 import warnings
 import spatialgeometry as sg
 from spatialmath.base import tr2jac
-from tests import skip_no_collision_checking
+from tests import fknm_compiled, skip_no_collision_checking
 
 # from spatialmath import SE3
 
@@ -852,12 +852,11 @@ class TestRobot(unittest.TestCase):
         # session, to fail on Panda universally, tool or not: 0/10 random
         # targets converge -- a pre-existing, unrelated solver-robustness
         # gap, not something this fix touches)
-        for method, kwargs in (
-            ("ik_LM", {}),
-            ("ik_NR", {}),
-            ("ik_GN", {}),
-            ("ikine_LM", {"seed": 0}),
-        ):
+        solvers = [("ikine_LM", {"seed": 0})]
+        if fknm_compiled:
+            # the C++ solvers
+            solvers += [("ik_LM", {}), ("ik_NR", {}), ("ik_GN", {})]
+        for method, kwargs in solvers:
             sol = getattr(panda, method)(Tep, tool=tool, **kwargs)
             self.assertTrue(sol.success, msg=method)
             T_check = panda.fkine(sol.q, tool=tool)
@@ -1825,6 +1824,29 @@ class TestRobot(unittest.TestCase):
         self.assertTrue(puma.hasdynamics)
         q = np.zeros(puma.n)
         self.assertEqual(puma.gravload(q).shape, (puma.n,))
+
+    def test_table(self):
+        from ansitable import ANSITable
+
+        # the link table is the one that print(robot) shows
+        for robot in [rtb.models.ETS.Panda(), rtb.models.ETS.Puma560()]:
+            table = robot.table()
+            self.assertIsInstance(table, ANSITable)
+            self.assertIn(str(table), str(robot))
+
+            s = str(robot.table(border="ascii"))
+            self.assertFalse(any("\u2500" <= c <= "\u257f" for c in s))
+            for line in s.splitlines():
+                if line.startswith("+"):
+                    self.assertTrue(set(line) <= {"+", "-"})
+                elif line:
+                    self.assertEqual(line[0], "|")
+
+            md = table.markdown()
+            lines = [line for line in md.splitlines() if line.strip()]
+            # header row, separator row, then one row per link
+            self.assertEqual(len(lines), len(robot.links) + 2)
+            self.assertTrue(all(line.startswith("|") for line in lines))
 
 
 if __name__ == "__main__":  # pragma nocover

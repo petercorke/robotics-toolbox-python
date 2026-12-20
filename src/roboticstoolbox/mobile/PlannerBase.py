@@ -10,13 +10,15 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 import matplotlib.pyplot as plt
-from roboticstoolbox.tools.plot import apply_block
+from matplotlib.lines import Line2D
+from roboticstoolbox.tools.plot import _merge_style, apply_block
 import numpy as np
 from colored import attr, fg
 from matplotlib import animation
+from matplotlib.patches import Polygon
 from spatialmath.base.argcheck import getvector
 from spatialmath.base.graphics import axes_get_scale, axes_logic
 from spatialmath.base.types import R2, R3, ArrayLike2, ArrayLike3
@@ -77,13 +79,16 @@ START_VEHICLE_STYLE: dict[str, Any] = {
 GOAL_VEHICLE_STYLE: dict[str, Any] = {"alpha": 0.5}
 
 
-def _layers(
-    style: dict[str, Any] | Sequence[dict[str, Any]],
-) -> tuple[dict[str, Any], ...]:
-    """A style given as one dict or as a sequence of dicts, as a tuple of dicts"""
-    if isinstance(style, dict):
-        return (style,)
-    return tuple(style)
+#: a path style: one layer or a sequence of them, each a dict of Matplotlib line
+#: options or a format string such as ``"r--"``
+_PathStyle: TypeAlias = dict[str, Any] | str | Sequence[dict[str, Any] | str]
+
+
+def _layers(style: _PathStyle) -> tuple[dict[str, Any], ...]:
+    """A path style, as a tuple of dicts of Matplotlib line options"""
+    if isinstance(style, (dict, str)):
+        style = (style,)
+    return tuple(_merge_style({}, layer, Line2D) for layer in style)
 
 
 def _warn_unused(unused: dict[str, Any], stacklevel: int = 3) -> None:
@@ -639,18 +644,18 @@ class PlannerBase:
     def plot(
         self,
         path: NDArray | None = None,
-        path_style: dict[str, Any] | Sequence[dict[str, Any]] | None = None,
-        path_reverse_style: dict[str, Any] | Sequence[dict[str, Any]] | None = None,
+        path_style: _PathStyle | None = None,
+        path_reverse_style: _PathStyle | None = None,
         configspace: bool = False,
         unwrap: bool = True,
         direction: ArrayLike | None = None,
         background: bool = True,
         path_marker: dict[str, Any] | Sequence[dict[str, Any]] | None = None,
         path_marker_reverse: dict[str, Any] | Sequence[dict[str, Any]] | None = None,
-        start_style: dict[str, Any] | None = None,
-        goal_style: dict[str, Any] | None = None,
-        start_vehicle_style: dict[str, Any] | None = None,
-        goal_vehicle_style: dict[str, Any] | None = None,
+        start_style: dict[str, Any] | str | None = None,
+        goal_style: dict[str, Any] | str | None = None,
+        start_vehicle_style: dict[str, Any] | str | None = None,
+        goal_vehicle_style: dict[str, Any] | str | None = None,
         start: ArrayLike2 | ArrayLike3 | None = None,
         goal: ArrayLike2 | ArrayLike3 | None = None,
         ax: Axes | None = None,
@@ -678,8 +683,9 @@ class PlannerBase:
         :param path: path, one point per row, defaults to None
         :type path: ndarray(N, 2) or ndarray(N, 3)
         :param path_style: style for forward motion, one dict of Matplotlib line
-            options or a sequence of them drawn on top of each other, defaults
-            to :data:`PATH_STYLE`, a dashed yellow line on black
+            options or format string such as ``"r--"``, or a sequence of them
+            drawn on top of each other, defaults to :data:`PATH_STYLE`, a dashed
+            yellow line on black
         :param path_reverse_style: style for reverse motion, as ``path_style``,
             defaults to :data:`PATH_REVERSE_STYLE`, a dashed red line on black
         :param configspace: plot path in configuration space, defaults to False
@@ -689,14 +695,16 @@ class PlannerBase:
             either >0 or <0, defaults to None (all forward)
         :type direction: array_like(N)
         :param background: plot occupancy grid if present, default True
-        :param start_style: Matplotlib options for the start point, merged over
-            :data:`START_STYLE`
-        :param goal_style: Matplotlib options for the goal point, merged over
-            :data:`GOAL_STYLE`
-        :param start_vehicle_style: options for the vehicle drawn at the start
-            configuration, merged over :data:`START_VEHICLE_STYLE`
-        :param goal_vehicle_style: options for the vehicle drawn at the goal
-            configuration, merged over :data:`GOAL_VEHICLE_STYLE`
+        :param start_style: Matplotlib options or a format string for the start
+            point, merged over :data:`START_STYLE`
+        :param goal_style: Matplotlib options or a format string for the goal
+            point, merged over :data:`GOAL_STYLE`
+        :param start_vehicle_style: options or a format string for the vehicle
+            drawn at the start configuration, merged over
+            :data:`START_VEHICLE_STYLE`
+        :param goal_vehicle_style: options or a format string for the vehicle
+            drawn at the goal configuration, merged over
+            :data:`GOAL_VEHICLE_STYLE`
         :param start: start position :math:`(x, y)` or configuration :math:`(x, y, \theta)`, defaults to value previously set
         :param goal: goal position :math:`(x, y)` or configuration :math:`(x, y, \theta)`, defaults to value previously set.  The planner's own goal is not changed.
         :param ax: axes to plot into, defaults to a new axes
@@ -737,6 +745,14 @@ class PlannerBase:
         keywords, for example::
 
             planner.plot(path, start_style=dict(marker='s', color='b'))
+
+        or MATLAB-style format strings, for example::
+
+            planner.plot(path, start_style="bs", goal_style="go")
+
+        A style is merged over the default, so that the options it does not set
+        keep their default values, such as the marker size.  The color of a format
+        string is the color of the whole marker, its face and its edge.
 
         If the ``start`` and ``goal`` have length 3, planning in :math:`\SE{2}`,
         and ``configspace`` is False, then the start and goal configuration are
@@ -799,6 +815,11 @@ class PlannerBase:
             ``path_marker`` and ``path_marker_reverse`` were accepted but had
             no effect.
 
+        .. versionchanged:: 1.6.0
+            ``path_style``, ``path_reverse_style``, ``start_style``,
+            ``goal_style``, ``start_vehicle_style`` and ``goal_vehicle_style``
+            accept a MATLAB-style format string, such as ``"go"``.
+
         .. seealso:: :meth:`~roboticstoolbox.mobile.PlannerBase.plot_bg` ``plot_poly``
 
         .. note:: Unknown keyword arguments are ignored, with a
@@ -846,14 +867,18 @@ class PlannerBase:
                 goal_vehicle_style = value  # type: ignore[assignment]
 
         # the caller's styles are merged over the defaults, and are not modified
-        start_marker_style = START_STYLE | (start_style or {})
-        goal_marker_style = GOAL_STYLE | (goal_style or {})
+        start_marker_style = _merge_style(START_STYLE, start_style, Line2D)
+        goal_marker_style = _merge_style(GOAL_STYLE, goal_style, Line2D)
         line_layers = _layers(PATH_STYLE if path_style is None else path_style)
         line_r_layers = _layers(
             PATH_REVERSE_STYLE if path_reverse_style is None else path_reverse_style
         )
-        start_vehicle_options = START_VEHICLE_STYLE | (start_vehicle_style or {})
-        goal_vehicle_options = GOAL_VEHICLE_STYLE | (goal_vehicle_style or {})
+        start_vehicle_options = _merge_style(
+            START_VEHICLE_STYLE, start_vehicle_style, Polygon
+        )
+        goal_vehicle_options = _merge_style(
+            GOAL_VEHICLE_STYLE, goal_vehicle_style, Polygon
+        )
         bgargs = dict(bgargs or {})
         if labelvalues:
             warnings.warn(
@@ -912,7 +937,7 @@ class PlannerBase:
                             k = change[0, 0]
 
                         for style in line_layers if dir > 0 else line_r_layers:
-                            ax.plot(path[:k, 0], path[:k, 1], zorder=9, **style)
+                            ax.plot(path[:k, 0], path[:k, 1], **{"zorder": 9, **style})
 
                         if len(change) == 0:
                             break
@@ -923,7 +948,7 @@ class PlannerBase:
                 else:
                     # forward motion only
                     for style in line_layers:
-                        ax.plot(path[:, 0], path[:, 1], zorder=9, **style)
+                        ax.plot(path[:, 0], path[:, 1], **{"zorder": 9, **style})
 
             elif ndims == 3:
                 # 3D case

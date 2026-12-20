@@ -7,9 +7,11 @@ PYTHON ?= python
 help:
 	@echo " make dist - build source and wheel distributions"
 	@echo " make wheel - build wheel distribution"
-	@echo " make upload - upload to PyPI"
 	@echo " make clean - remove build artifacts"
 	@echo " make help - this message$(BLACK)"
+	@echo ""
+	@echo "To release, change version in pyproject.toml, merge, then push a tag rtb-data-vX.Y.Z:"
+	@echo "the Release rtb-data workflow builds and publishes it to PyPI."
 
 
 dist: .FORCE
@@ -17,9 +19,6 @@ dist: .FORCE
 
 wheel: .FORCE
 	$(PYTHON) -m build --wheel
-
-upload: .FORCE
-	twine upload dist/*
 
 clean: .FORCE
 	-rm -rf build

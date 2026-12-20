@@ -47,3 +47,16 @@ def test_distancexform_animate():
 
     assert planner.distancemap is not None
     plt.close("all")
+
+
+def test_distance_transform_plot_3d_path_style_format_string():
+    planner = rtb.DistanceTransformPlanner(np.zeros((10, 10), dtype=int))
+    planner.plan((8, 8))
+    path = planner.query((1, 1))
+    try:
+        ax = planner.plot_3d(path, path_style="r--", block=None)
+        (line,) = ax.lines
+        assert line.get_color() == "r"
+        assert line.get_linestyle() == "--"
+    finally:
+        plt.close("all")

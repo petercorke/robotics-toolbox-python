@@ -180,10 +180,11 @@ def dubins_path_planning_from_origin(
     lengths = [bt, bp, bq]
 
     x_list, y_list, yaw_list, directions = generate_local_course(
-        sum(lengths), lengths, best_mode, curvature, step_size
+        sum(lengths), lengths, best_mode, curvature, step_size * curvature
     )
 
-    return x_list, y_list, yaw_list, best_mode, best_cost, lengths
+    lengths = [length / curvature for length in lengths]
+    return x_list, y_list, yaw_list, best_mode, best_cost / curvature, lengths
 
 
 def interpolate(
@@ -351,10 +352,8 @@ def path_planning(
 # ====================== RTB wrapper ============================= #
 
 
-# Copyright (c) 2022 Peter Corke: https://github.com/petercorke/robotics-toolbox-python
-# Released under the MIT license: https://github.com/AtsushiSakai/PythonRobotics/blob/master/LICENSE
 class DubinsStatus(NamedTuple):
-    """Segment types, total length and segment lengths of the path"""
+    """Segment types and path lengths in the workspace's length units."""
 
     segments: list[str]
     length: float
@@ -393,10 +392,12 @@ class DubinsPlanner(PlannerBase):
         >>> print(path[:5,:])
         >>> print(status)
 
-    :reference: On Curves of Minimal Length with a Constraint on Average
-        Curvature, and with Prescribed Initial and Terminal Positions and
-        Tangents,  Dubins, L.E. (July 1957), American Journal of Mathematics.
-        79(3): 497–516.
+    .. rubric:: References
+
+    On Curves of Minimal Length with a Constraint on Average
+    Curvature, and with Prescribed Initial and Terminal Positions and
+    Tangents,  Dubins, L.E. (July 1957), American Journal of Mathematics.
+    79(3): 497–516.
 
     :thanks: based on Dubins path planning from `Python Robotics <https://github.com/AtsushiSakai/PythonRobotics/tree/master/PathPlanning>`_
 
@@ -438,6 +439,8 @@ class DubinsPlanner(PlannerBase):
         :rtype: ndarray(N,3), namedtuple
 
         The path comprises points equally spaced at a distance of ``stepsize``.
+        Sample spacing and reported lengths use the same units as the start and
+        goal positions, independently of ``curvature``.
 
         The returned status value has elements:
 

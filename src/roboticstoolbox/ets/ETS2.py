@@ -54,9 +54,47 @@ class ETS2(BaseETS[ET2]):
             >>> len(e)                      # of length 2
             >>> e[1]                        # an ET2 indexed from the ETS2
 
-    :references:
-        - Kinematic Derivatives using the Elementary Transform Sequence,
-          J. Haviland and P. Corke
+    .. rubric:: Joint numbering
+
+    The ``jindex`` of a joint is the element of ``q`` that drives it.  Either no joint
+    has one, and they are numbered ``0..n-1`` in order (*implicit*), or every joint has
+    one (*explicit*).  A mixture is an error, and so is a number used by two joints.
+
+    .. runblock:: pycon
+
+        >>> from roboticstoolbox import ET2
+        >>> e = ET2.R() * ET2.tx(1) * ET2.R()     # implicit
+        >>> e.jindices
+        >>> e = ET2.R(jindex=1) * ET2.tx(1) * ET2.R(jindex=0)   # explicit
+        >>> e.jindices                      # q[1] drives the first joint, q[0] the second
+        >>> e = ET2.R(jindex=0) * ET2.tx(1) * ET2.R(jindex=4)   # a gap is allowed
+        >>> e.jindices                      # q is indexed by jindex, so it needs 5 values
+
+    Joining sequences that are implicitly numbered renumbers the result, which is
+    implicit too.  Explicit numbers are kept, and must not clash.
+
+    .. runblock:: pycon
+
+        >>> from roboticstoolbox import ET2
+        >>> e1 = ET2.R() * ET2.R()
+        >>> e2 = ET2.R() * ET2.R()
+        >>> (e1 * e2).jindices
+        >>> a = ET2.R(jindex=0) * ET2.R(jindex=1)
+        >>> b = ET2.R(jindex=4) * ET2.R(jindex=3)
+        >>> (a * b).jindices
+
+    Joining an implicit with an explicit sequence, or two explicit sequences that use
+    the same number, raises ``ValueError``.
+
+    .. versionchanged:: 1.6.0
+        A mixture of implicit and explicit joint numbers, or a number used by more than
+        one joint, raises ``ValueError``.  Joining implicit sequences renumbers them
+        (before, the joints of the second sequence reused the numbers of the first).
+
+    .. rubric:: References
+
+    - Kinematic Derivatives using the Elementary Transform Sequence,
+      J. Haviland and P. Corke
 
     .. seealso:: ``r``, ``tx``, ``ty``
     """
@@ -65,68 +103,59 @@ class ETS2(BaseETS[ET2]):
         self, arg: list[ETS2 | ET2] | list[ET2] | list[ETS2] | ET2 | ETS2 | None = None
     ) -> None:
         super().__init__()
+        self._auto_jindex: bool = False
         if isinstance(arg, list):
             for item in arg:
                 if isinstance(item, ET2):
                     self._data.append(deepcopy(item))
                 elif isinstance(item, ETS2):
                     for ets_item in item:
-                        self._data.append(deepcopy(ets_item))
+                        c = deepcopy(ets_item)
+                        if item._auto_jindex and c.isjoint:
+                            c._jindex = None  # provisional, renumbered below
+                        self._data.append(c)
                 else:
                     raise TypeError("bad arg")
         elif isinstance(arg, ET2):
             self._data.append(deepcopy(arg))
         elif isinstance(arg, ETS2):
             for ets_item in arg:
-                self._data.append(deepcopy(ets_item))
+                c = deepcopy(ets_item)
+                if arg._auto_jindex and c.isjoint:
+                    c._jindex = None  # provisional, renumbered below
+                self._data.append(c)
         elif arg is not None:
             raise TypeError("bad arg")
         self._ndims = 2
-        self._auto_jindex = False
 
         # Check if jindices are set
         joints = self.joints()
+        nset = sum(joint.jindex is not None for joint in joints)
 
-        # Number of joints with a jindex
-        jindices = 0
-
-        # Number of joints with a sequential jindex (j[2] -> jindex = 2)
-        seq_jindex = 0
-
-        # Count them up
-        for j, joint in enumerate(joints):
-            if joint.jindex is not None:
-                jindices += 1
-                if joint.jindex == j:
-                    seq_jindex += 1
-
-        if (
-            jindices == self.n - 1
-            and seq_jindex == self.n - 1
-            and joints[-1].jindex is None
-        ):
-            # ets has sequential jindicies, except for the last.
-            joints[-1].jindex = self.n - 1
-            self._auto_jindex = True
-        elif jindices > 0 and not jindices == self.n:
-            raise ValueError(
-                "You can not have some jindices set for the ET's in arg. It must be all"
-                " or none"
-            )  # pragma: nocover
-        elif jindices == 0 and self.n > 0:
-            # Set them ourself
+        if nset == 0:
+            # none given, number them 0..n-1 by position
             for j, joint in enumerate(joints):
                 joint.jindex = j
-            self._auto_jindex = True
+            self._auto_jindex = self.n > 0
+        elif nset < self.n:
+            raise ValueError(
+                "jindex is set for some joints but not others: give every joint a "
+                "jindex, or none"
+            )
+        else:
+            # all given: they must be unique
+            jx = [j for j in (joint.jindex for joint in joints) if j is not None]
+            dup = sorted({k for k in jx if jx.count(k) > 1})
+            if dup:
+                raise ValueError(f"jindex {dup} used by more than one joint")
 
     def __mul__(self, other: ET2 | ETS2) -> ETS2:
-        if isinstance(other, ET2):
-            return ETS2([*self._data, other])
-        else:
-            return ETS2([*self._data, *other._data])  # pragma: nocover
+        pieces: list[ETS2 | ET2] = [self, other]
+        return ETS2(pieces)
 
     def __rmul__(self, other: ET2 | ETS2) -> ETS2:
-        return ETS2([other, *self._data])  # pragma: nocover
+        pieces: list[ETS2 | ET2] = [other, self]
+        return ETS2(pieces)  # pragma: nocover
 
     def __imul__(self, rest: ET2 | ETS2) -> ETS2:
         return self + rest  # pragma: nocover
@@ -261,6 +290,12 @@ class ETS2(BaseETS[ET2]):
             >>> f = ET2.R()
             >>> e.insert(2, f)
             >>> e
+
+        .. versionchanged:: 1.6.0
+            Editing the sequence also refreshes the cached joint indices, as well as the
+            compiled kinematics.  The joint indices used to be kept from before the edit, so a
+            chain edited into a different number of joints could fail in methods that use them,
+            such as inverse kinematics.
         """
 
         if isinstance(arg, ET2):
@@ -268,7 +303,7 @@ class ETS2(BaseETS[ET2]):
         elif isinstance(arg, ETS2):
             for j, et in enumerate(arg):
                 self._data.insert(i + j, et)
-        self._fknm_stale = True
+        self._changed()
 
     def fkine(
         self,
@@ -336,6 +371,7 @@ class ETS2(BaseETS[ET2]):
 
         ``T = ets.eval(q)`` evaluates forward kinematics for the robot at
         joint configuration ``q``, returning the raw ndarray.
+        An empty sequence evaluates to the identity, with base and tool applied.
 
         **Trajectory operation**: If ``q`` has multiple rows (mxn), it is considered a
         trajectory and the result is an ndarray of shape (m,3,3).
@@ -349,6 +385,10 @@ class ETS2(BaseETS[ET2]):
         .. rubric:: References
 
         - Kinematic Derivatives using the Elementary Transform Sequence, J. Haviland and P. Corke
+
+        .. versionchanged:: 1.6.0
+            An empty sequence evaluates to the identity, with the base and tool applied.  It used
+            to raise ``IndexError``.
         """
 
         if q is None:
@@ -356,7 +396,7 @@ class ETS2(BaseETS[ET2]):
 
         q = self._resolve_q(q, allow_trajectory=True)
         l, _ = q.shape
-        end = self[-1]
+        end = self[-1] if self.m else None
 
         if base is None:
             bases = None
@@ -376,16 +416,20 @@ class ETS2(BaseETS[ET2]):
         else:  # pragma: nocover
             tools = tool
 
+        T: NDArray
         if l > 1:
             T = np.zeros((l, 3, 3), dtype=object)
         else:
             T = np.zeros((3, 3), dtype=object)
 
         for k, qk in enumerate(q):
-            link = end  # start with last link
-
-            jindex = 0 if link.jindex is None and link.isjoint else link.jindex
-            Tk = link.A(qk[jindex])
+            if end is None:
+                # Constant folding can leave an empty identity sequence.
+                Tk = np.eye(3)
+            else:
+                link = end  # start with last link
+                jindex = 0 if link.jindex is None and link.isjoint else link.jindex
+                Tk = link.A(qk[jindex])
 
             if tools is not None:
                 Tk = Tk @ tools
@@ -560,6 +604,10 @@ class ETS2(BaseETS[ET2]):
         that lies outside the joint limits is rejected when ``joint_limits`` is
         True, and the search continues.
 
+        Coordinates follow :meth:`fkine`: when explicit joint indices permute
+        ``0..n-1``, ``q0`` and the returned ``q`` use joint-index order. For a
+        sparse subchain they use compact ET order.
+
         **Trajectory operation**: for a trajectory of N poses the solver is run
         once per pose, each from the same starting points, and the returned
         ``q`` has shape (N, n). ``success`` is True only if every pose was
@@ -586,6 +634,11 @@ class ETS2(BaseETS[ET2]):
         .. seealso:: :meth:`fkine` :meth:`jacob0` :meth:`ETS.ikine_LM`
 
         .. versionadded:: 1.5.0
+
+        .. versionchanged:: 1.6.0
+            ``q0`` and the returned ``q`` are in joint-index order, as for :meth:`eval`.  For a chain
+            whose joint indices are not in link order, the solution used to be in link order and did
+            not reproduce the pose.
         """
         if mask is None:
             We = np.eye(3)
@@ -617,7 +670,12 @@ class ETS2(BaseETS[ET2]):
                 )
 
         n = self.n
-        qlim = self.qlim
+        # FK interprets a full 0..n-1 vector in joint-index order, whereas
+        # limits, joint types and Jacobian columns are stored in ET order.
+        order = np.arange(n)
+        if np.array_equal(np.sort(self.jindices), order):
+            order = np.argsort(self.jindices)
+        qlim = self.qlim[:, order]
 
         if not np.all(np.isfinite(qlim)):
             bad = np.flatnonzero(~np.all(np.isfinite(qlim), axis=0))
@@ -639,7 +697,7 @@ class ETS2(BaseETS[ET2]):
             rows = min(q0a.shape[0], slimit)
             starts[:rows] = q0a[:rows]
 
-        revolute = np.array([joint.isrotation for joint in self.joints()])
+        revolute = np.array([joint.isrotation for joint in self.joints()])[order]
 
         def solve_one(T: NDArray) -> IKSolution:
             theta_d = np.arctan2(T[1, 0], T[0, 0])
@@ -692,7 +750,7 @@ class ETS2(BaseETS[ET2]):
 
                     i += 1
 
-                    J = self.jacob0(q)
+                    J = self.jacob0(q)[:, order]
                     A = J.T @ We @ J + k * E * np.eye(n)
                     g = J.T @ We @ e
 

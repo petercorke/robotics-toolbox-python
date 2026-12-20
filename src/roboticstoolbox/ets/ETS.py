@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, Sequence, cast
+from typing import Any, Callable, Sequence, cast
 from typing import Literal as L
 
 import numpy as np
@@ -66,6 +66,43 @@ class ETS(BaseETS[ET]):
         >>> len(ets2)                    # of length 2
         >>> ets2[1]                      # an ET sliced from the ETS
 
+    .. rubric:: Joint numbering
+
+    The ``jindex`` of a joint is the element of ``q`` that drives it.  Either no joint
+    has one, and they are numbered ``0..n-1`` in order (*implicit*), or every joint has
+    one (*explicit*).  A mixture is an error, and so is a number used by two joints.
+
+    .. runblock:: pycon
+
+        >>> from roboticstoolbox import ETS, ET
+        >>> e = ET.Rz() * ET.tx(1) * ET.Rz()     # implicit
+        >>> e.jindices
+        >>> e = ET.Rz(jindex=1) * ET.tx(1) * ET.Rz(jindex=0)   # explicit
+        >>> e.jindices                      # q[1] drives the first joint, q[0] the second
+        >>> e = ET.Rz(jindex=0) * ET.tx(1) * ET.Rz(jindex=4)   # a gap is allowed
+        >>> e.jindices                      # q is indexed by jindex, so it needs 5 values
+
+    Joining sequences that are implicitly numbered renumbers the result, which is
+    implicit too.  Explicit numbers are kept, and must not clash.
+
+    .. runblock:: pycon
+
+        >>> from roboticstoolbox import ET
+        >>> e1 = ET.Rz() * ET.Rz()
+        >>> e2 = ET.Rz() * ET.Rz()
+        >>> (e1 * e2).jindices
+        >>> a = ET.Rz(jindex=0) * ET.Rz(jindex=1)
+        >>> b = ET.Rz(jindex=4) * ET.Rz(jindex=3)
+        >>> (a * b).jindices
+
+    Joining an implicit with an explicit sequence, or two explicit sequences that use
+    the same number, raises ``ValueError``.
+
+    .. versionchanged:: 1.6.0
+        A mixture of implicit and explicit joint numbers, or a number used by more than
+        one joint, raises ``ValueError``.  Joining implicit sequences renumbers them
+        (before, the joints of the second sequence reused the numbers of the first).
+
     .. rubric:: References
 
     - J. Haviland, and P. Corke. "Manipulator Differential Kinematics Part I:
@@ -82,70 +119,59 @@ class ETS(BaseETS[ET]):
         self, arg: list[ETS | ET] | list[ET] | list[ETS] | ET | ETS | None = None
     ) -> None:
         super().__init__()
+        self._auto_jindex: bool = False
         if isinstance(arg, list):
             for item in arg:
                 if isinstance(item, ET):
                     self._data.append(deepcopy(item))
                 elif isinstance(item, ETS):
                     for ets_item in item:
-                        self._data.append(deepcopy(ets_item))
+                        c = deepcopy(ets_item)
+                        if item._auto_jindex and c.isjoint:
+                            c._jindex = None  # provisional, renumbered below
+                        self._data.append(c)
                 else:
                     raise TypeError("Invalid arg")
         elif isinstance(arg, ET):
             self._data.append(deepcopy(arg))
         elif isinstance(arg, ETS):
             for ets_item in arg:
-                self._data.append(deepcopy(ets_item))
+                c = deepcopy(ets_item)
+                if arg._auto_jindex and c.isjoint:
+                    c._jindex = None  # provisional, renumbered below
+                self._data.append(c)
         elif arg is not None:
             raise TypeError("Invalid arg")
 
-        self._auto_jindex = False
 
         # Check if jindices are set
         joints = self.joints()
+        nset = sum(joint.jindex is not None for joint in joints)
 
-        # Number of joints with a jindex
-        jindices = 0
-
-        # Number of joints with a sequential jindex (j[2] -> jindex = 2)
-        seq_jindex = 0
-
-        # Count them up
-        for j, joint in enumerate(joints):
-            if joint.jindex is not None:
-                jindices += 1
-                if joint.jindex == j:
-                    seq_jindex += 1
-
-        if (
-            jindices == self.n - 1
-            and seq_jindex == self.n - 1
-            and joints[-1].jindex is None
-        ):
-            # ets has sequential jindicies, except for the last.
-            joints[-1].jindex = self.n - 1
-            self._auto_jindex = True
-
-        elif jindices > 0 and not jindices == self.n:
-            raise ValueError(
-                "You can not have some jindices set for the ET's in arg. It must be all"
-                " or none"
-            )  # pragma: nocover
-        elif jindices == 0 and self.n > 0:
-            # Set them ourself
+        if nset == 0:
+            # none given, number them 0..n-1 by position
             for j, joint in enumerate(joints):
                 joint.jindex = j
-
-            self._auto_jindex = True
+            self._auto_jindex = self.n > 0
+        elif nset < self.n:
+            raise ValueError(
+                "jindex is set for some joints but not others: give every joint a "
+                "jindex, or none"
+            )
+        else:
+            # all given: they must be unique
+            jx = [j for j in (joint.jindex for joint in joints) if j is not None]
+            dup = sorted({k for k in jx if jx.count(k) > 1})
+            if dup:
+                raise ValueError(f"jindex {dup} used by more than one joint")
 
     def __mul__(self, other: ET | ETS) -> ETS:
-        if isinstance(other, ET):
-            return ETS([*self._data, other])
-        else:
-            return ETS([*self._data, *other._data])  # pragma: nocover
+        pieces: list[ETS | ET] = [self, other]
+        return ETS(pieces)
 
     def __rmul__(self, other: ET | ETS) -> ETS:
-        return ETS([other, *self._data])  # pragma: nocover
+        pieces: list[ETS | ET] = [other, self]
+        return ETS(pieces)  # pragma: nocover
 
     def __imul__(self, rest: ET | ETS) -> ETS:
         return self + rest  # pragma: nocover
@@ -419,6 +445,11 @@ class ETS(BaseETS[ET]):
             >>> e.insert(2, f)
             >>> e
 
+        .. versionchanged:: 1.6.0
+            Editing the sequence also refreshes the cached joint indices, as well as the
+            compiled kinematics.  The joint indices used to be kept from before the edit, so a
+            chain edited into a different number of joints could fail in methods that use them,
+            such as inverse kinematics.
         """
 
         if isinstance(value, ET):
@@ -426,7 +457,7 @@ class ETS(BaseETS[ET]):
         elif isinstance(value, ETS):
             for j, et in enumerate(value):
                 self._data.insert(index + j, et)
-        self._fknm_stale = True
+        self._changed()
 
     def fkine(
         self,
@@ -1011,6 +1042,10 @@ class ETS(BaseETS[ET]):
         where the Jacobian is the first partial derivative and the Hessian is the
         second.
 
+        The result has shape ``(self.n,) * (n - 1) + (6, self.n)``. Each
+        leading axis differentiates with respect to a joint in sequence order;
+        the last two axes have the same ordering as :meth:`jacob0`.
+
         .. rubric:: Examples
 
         The following example makes a ``Panda`` robot object, and solves for the
@@ -1031,6 +1066,10 @@ class ETS(BaseETS[ET]):
         - J. Haviland, and P. Corke. "Manipulator Differential Kinematics Part II:
           Acceleration and Advanced Applications." arXiv preprint arXiv:2207.01794 (2022).
 
+        .. versionchanged:: 1.6.0
+            The derivatives of order 3 and higher were wrong (they differed from finite
+            differences of the Hessian by as much as the derivative itself) and are corrected.
+            Orders 1 and 2 are unchanged.
         """
 
         # Calculate the Jacobian and Hessian
@@ -1135,6 +1174,11 @@ class ETS(BaseETS[ET]):
                 rot = np.zeros(3)
                 trn = np.zeros(3)
 
+                # H[k, :3, j] = w[min(j, k)] x v[max(j, k)].
+                # H[k, 3:, j] = w[k] x w[j] only when k precedes j:
+                # a downstream joint cannot change an upstream joint axis.
+                first, last = sorted(count[:2])
+
                 # This loop calculates a single column ([trn, rot])
                 # of the tensor for dT(x)
                 for j in range(len(indices)):
@@ -1158,11 +1202,14 @@ class ETS(BaseETS[ET]):
                     col0_rot = pdr0[tuple(idx0_slices) + (slice(3, 6), idx0_n)]
                     col1_rot = pdr1[tuple(idx1_slices) + (slice(3, 6), idx1_n)]
 
-                    # Use our indices to select the translational column from pdr1
-                    col1_trn = pdr1[tuple(idx1_slices) + (slice(0, 3), idx1_n)]
-
                     # Perform the cross product as described in the maths above
-                    rot += np.cross(col0_rot, col1_rot)
+                    if count[1] < count[0]:
+                        rot += np.cross(col0_rot, col1_rot)
+
+                    # Apply the same product rule to the ordered translational
+                    # Hessian factors, retaining each factor's derivative indices.
+                    col0_rot = pdr0[tuple(idx0_slices) + (slice(3, 6), first)]
+                    col1_trn = pdr1[tuple(idx1_slices) + (slice(0, 3), last)]
                     trn += np.cross(col0_rot, col1_trn)
 
                 pd[tuple(np.flip(count[1:])) + (slice(0, 3), count[0])] = trn
@@ -1178,6 +1225,25 @@ class ETS(BaseETS[ET]):
             dT.append(pd)
 
         return dT[-1]
+
+    def _compiled_ik(self, solver: Callable[..., Any], Tep: Any, q0: Any, *args: Any) -> Any:
+        """
+        Run a compiled solver in the joint order that :meth:`eval` reads
+
+        The compiled solvers work by position along the chain.  When the joint numbers
+        are not ``0..n-1`` in chain order, solve on a handle numbered by position, and
+        convert ``q0`` in and the solution out; see :meth:`_ik_numbering`.
+        """
+        handle, joint_numbers, keep_alive = self._ik_numbering()
+        if joint_numbers is not None and q0 is not None and len(q0) == self.n:
+            q0 = np.asarray(q0)[joint_numbers]
+        q, *rest = solver(handle, Tep, q0, *args)
+        del keep_alive  # the handle points into these, so not before the solve
+        if joint_numbers is not None:
+            q_chain = np.asarray(q)
+            q = np.empty(self.n)
+            q[joint_numbers] = q_chain
+        return (q, *rest)
 
     def ik_LM(
         self,
@@ -1319,13 +1385,20 @@ class ETS(BaseETS[ET]):
         .. versionchanged:: 1.0.4
             Merged the Levenberg-Marquardt IK solvers into the ik_LM method
 
+        .. versionchanged:: 1.6.0
+            ``q0`` and the returned ``q`` are in the joint order that :meth:`eval` reads.
+            When the joint numbers are a permutation of ``0..n-1`` that is joint-number
+            order; the solution used to be in order along the chain, so it did not
+            reproduce the pose.  A sub-chain whose joint numbers are not ``0..n-1``
+            now solves correctly, and uses order along the chain.
+
         """
 
         q0 = check_q0(q0, self.n)
         mask = check_mask(mask)
 
-        q, success, iterations, searches, residual = IK_LM_c(
-            self._fknm, Tep, q0, ilimit, slimit, tol, joint_limits, mask, k, method
+        q, success, iterations, searches, residual = self._compiled_ik(
+            IK_LM_c, Tep, q0, ilimit, slimit, tol, joint_limits, mask, k, method
         )
         return IKSolution(
             q=q,
@@ -1421,13 +1494,20 @@ class ETS(BaseETS[ET]):
 
         .. seealso:: :meth:`ik_LM` :meth:`ik_GN` :meth:`ikine_NR`
 
+        .. versionchanged:: 1.6.0
+            ``q0`` and the returned ``q`` are in the joint order that :meth:`eval` reads.
+            When the joint numbers are a permutation of ``0..n-1`` that is joint-number
+            order; the solution used to be in order along the chain, so it did not
+            reproduce the pose.  A sub-chain whose joint numbers are not ``0..n-1``
+            now solves correctly, and uses order along the chain.
+
         """
 
         q0 = check_q0(q0, self.n)
         mask = check_mask(mask)
 
-        q, success, iterations, searches, residual = IK_NR_c(
-            self._fknm,
+        q, success, iterations, searches, residual = self._compiled_ik(
+            IK_NR_c,
             Tep,
             q0,
             ilimit,
@@ -1547,13 +1627,20 @@ class ETS(BaseETS[ET]):
 
         .. seealso:: :meth:`ik_LM` :meth:`ik_NR` :meth:`ikine_GN`
 
+        .. versionchanged:: 1.6.0
+            ``q0`` and the returned ``q`` are in the joint order that :meth:`eval` reads.
+            When the joint numbers are a permutation of ``0..n-1`` that is joint-number
+            order; the solution used to be in order along the chain, so it did not
+            reproduce the pose.  A sub-chain whose joint numbers are not ``0..n-1``
+            now solves correctly, and uses order along the chain.
+
         """
 
         q0 = check_q0(q0, self.n)
         mask = check_mask(mask)
 
-        q, success, iterations, searches, residual = IK_GN_c(
-            self._fknm,
+        q, success, iterations, searches, residual = self._compiled_ik(
+            IK_GN_c,
             Tep,
             q0,
             ilimit,

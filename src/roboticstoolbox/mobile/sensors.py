@@ -13,6 +13,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Polygon
 from spatialmath import base
 
+from roboticstoolbox.tools.plot import _merge_style
 from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 """
@@ -235,8 +236,8 @@ class RangeBearingSensor(SensorBase):
         self,
         robot: Any,
         map: Any,
-        line_style: dict[str, Any] | None = None,
-        poly_style: dict[str, Any] | None = None,
+        line_style: dict[str, Any] | str | None = None,
+        poly_style: dict[str, Any] | str | None = None,
         covar: ArrayLike | None = None,
         range: float | ArrayLike | None = None,
         angle: float | ArrayLike | None = None,
@@ -251,10 +252,14 @@ class RangeBearingSensor(SensorBase):
         :type robot: :class:`VehicleBase` subclass
         :param map: map of landmarks
         :type map: ``LandmarkMap`` instance
-        :param line_style: style of the line to the observed landmark, defaults to None
-        :type line_style: dict, optional
-        :param poly_style: style for the sensing region polygon, defaults to None
-        :type poly_style: dict, optional
+        :param line_style: style of the line to the observed landmark, a dict of
+            Matplotlib options or a format string such as ``"g--"``, defaults to
+            None
+        :type line_style: dict or str, optional
+        :param poly_style: style for the sensing region polygon, a dict of
+            Matplotlib options or a format string without a marker, defaults to
+            None
+        :type poly_style: dict or str, optional
         :param covar: covariance matrix for sensor readings, or the variance
             of each of range and bearing, defaults to None (noise free)
         :type covar: ndarray(2,2) or array_like(2), optional
@@ -283,6 +288,10 @@ class RangeBearingSensor(SensorBase):
         ``line_style`` styles the landmark beam and ``poly_style`` styles the
         sensing region when ``plot=True``. The region is shown when both range
         and angle limits are supplied.
+
+        .. versionchanged:: 1.6.0
+            ``line_style`` and ``poly_style`` accept a MATLAB-style format
+            string, such as ``"g--"``.
 
         .. runblock:: pycon
 
@@ -532,7 +541,7 @@ class RangeBearingSensor(SensorBase):
                     "alpha": 0.1,
                     "edgecolor": "none",
                 }
-                poly_style.update(self._poly_style or {})
+                poly_style = _merge_style(poly_style, self._poly_style, Polygon)
                 self._plot_poly = Polygon(vertices, closed=True, **poly_style)
                 ax.add_patch(self._plot_poly)
             else:
@@ -540,7 +549,7 @@ class RangeBearingSensor(SensorBase):
 
         if self._plot_line is None:
             line_style: dict[str, Any] = {"color": "red", "linewidth": 1}
-            line_style.update(self._line_style or {})
+            line_style = _merge_style(line_style, self._line_style, Line2D)
             (self._plot_line,) = ax.plot([], [], **line_style)
 
         if id is None:
@@ -739,7 +748,7 @@ class RangeBearingSensor(SensorBase):
         .. seealso:: :meth:`h` :meth:`Hx` :meth:`Hw`
         """
         if base.isinteger(landmark):
-            xf = self.map.landmark(landmark)
+            xf = self.map[landmark]
         else:
             xf = landmark
         x = base.getvector(x, 3)

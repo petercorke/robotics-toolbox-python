@@ -12,13 +12,10 @@ first line starts with `# RTB_BOOTSTRAP_CELL`.  It can be anywhere in a notebook
 found by that line, not by its position) and is folded by default.
 
 * `_rtb_nb_bootstrap.py` is the single source of truth for that cell.
-* `python sync_bootstrap.py` regenerates the cell in every notebook; with `--check` it
-  only reports and exits 1 if any notebook is out of date.  **Never edit the cell in a
-  notebook**, edit `_rtb_nb_bootstrap.py` and run the script.
-* In the browser the cell installs `spatialmath-python` without its dependencies first,
-  because release 1.1.18 lists `pre-commit` as a runtime dependency, which conflicts
-  with the `packaging` built into Pyodide (rai-opensource/spatialmath-python#250).
-  Then it installs the toolbox with its dependencies.  In JupyterLite this goes through
+* The `notebooks-sync-bootstrap` hook (from rvc-ecosystem, see below) regenerates the
+  cell in every notebook.  **Never edit the cell in a notebook**, edit
+  `_rtb_nb_bootstrap.py` and commit.
+* In the browser the cell installs the toolbox with its dependencies.  In JupyterLite this goes through
   `piplite`, which looks in the site's own package index first, so the toolbox is the
   wheel that was built with the site and not the last release from PyPI (a plain
   `micropip.install` cannot see that index).  `docs/lite/browser_check/` checks it.
@@ -36,27 +33,30 @@ The second cell is the generated bootstrap cell, below.
 
 Edit it as you like, in VS Code or anywhere, and commit it.  That is all.
 
-Install the commit hook once, in any clone or worktree:
+Install the git hooks once, in any clone or worktree:
 
-    python docs/notebooks/pre_commit.py --install
+    make setup
 
-and every commit that includes a notebook first tidies it: no outputs or execution
-counts, a cell id on every cell, the same kernel and language in the metadata (an editor
-writes the name and version of your Python environment, which is noise in every diff),
-and the file written as Jupyter writes it, so that opening and saving a notebook never
-shows up as a change.  It refuses the commit, with a message, if a notebook still has
-merge conflict markers.
+That runs `pre-commit install` for the commit-message check and for two notebook
+hooks, `notebooks-clear-outputs` and `notebooks-sync-bootstrap`, which come from
+[rvc-ecosystem](https://github.com/petercorke/rvc-ecosystem) (`.pre-commit-config.yaml`
+pins the version) and are the same in every toolbox.  A commit that includes a notebook
+is checked: no outputs or execution counts, a cell id on every cell, the same kernel and
+language in the metadata (an editor writes the name and version of your Python
+environment, which is noise in every diff), the file written as Jupyter writes it, so
+that opening and saving a notebook never shows up as a change, and the generated
+bootstrap cell up to date in every notebook.
 
-Without the hook, run `python docs/notebooks/clear_outputs.py` before committing, and
-`python docs/notebooks/sync_bootstrap.py` after changing `_rtb_nb_bootstrap.py` or a
-notebook's `rtb_bootstrap` metadata.  `docs.yml` runs both with `--check`, so CI tells you
-if you forgot.
+The hooks fix what they find and then stop the commit, so run `git add` on the notebooks
+and commit again.  A change to `_rtb_nb_bootstrap.py` reaches every notebook this way.
+`docs.yml` runs the same hooks with `pre-commit run --all-files`, so CI tells you if you
+forgot.  If a clone already has a git hook of its own, `pre-commit install -f` replaces it.
 
 ## Outputs are not committed
 
 Notebooks are committed without outputs or execution counts, so diffs show only what
-was changed.  `python clear_outputs.py` clears them, and `--check` reports.  Both checks
-run in the `docs.yml` workflow, and `tests/test_notebook_bootstrap.py` tests the scripts.
+was changed.  The `notebooks-clear-outputs` hook does it, and `pre-commit run
+notebooks-clear-outputs --all-files` does it for every notebook.
 
 ## Testing the install in the browser
 
