@@ -87,6 +87,7 @@ __all__ = [
     # "VehicleDriver",
     "RandomPath",
     "PurePursuit",
+    "goal_error",
     "LandmarkMap",
     "RangeBearingSensor",
     "PoseGraph",
