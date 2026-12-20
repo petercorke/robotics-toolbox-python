@@ -41,6 +41,74 @@ axes limited to time), `bgcolor` is honored, and SLAM no longer raises.
 Figures regenerated with this version, for example Figure 6.10 in *Robotics,
 Vision & Control* (3rd ed.), have narrower shaded bounds than the printed ones.
 
+**Changed behavior: `mstraj()`.** The first row of the trajectory is now the initial
+coordinates, at `t=0`. Before, it was the first sample one time step on, so `t[0]=0`
+labelled the wrong sample and each via point was reached one row before its arrival
+time. Every trajectory is one row longer than before and otherwise unchanged. The
+MATLAB Toolbox has the earlier form, and code that counts rows, or prepends the start
+itself, needs a look. `mstraj` also takes `segtime=f`, where `f(dq)` gives the time of a
+segment, `tsegment` can be a scalar, and exactly one of `qdmax`, `tsegment` and
+`segtime` must be given. `jtraj()` and `ctraj()` now honour a time vector that does not
+start at zero.
+
+**New: `cstraj()`.** The Cartesian version of `mstraj`: a trajectory through a sequence of
+poses (an `SE3` with several poses), with the speed limits `vmax` and `wmax`. Each
+segment is a straight line and a constant turn about a fixed axis, and the blends between
+segments are not about one axis in general, since the angular velocity at each end is
+about a different one. It returns a `PoseTrajectory`, the poses and the spatial velocity
+`(v, w)` in the world frame, as `jacob0` uses. Position, orientation and both velocities
+are first order continuous.
+
+**Mobile robots: vehicles with trailers, runs and drivers.** `VehicleTrailer` and
+`Trailer` are exported and documented, and the motion of the second and later trailers
+is corrected (they slid sideways). A trailer run starts from its initial state every time.
+`run()` takes `dt=`, `workspace=`, `grid=` and `follow=` (the plot follows the
+vehicle), `animate()` replays a recorded path, and `Bicycle` has `steer_rate_max`.
+Drivers take `controller=f(vehicle, t, x, goal)` to replace the proportional controller,
+with `goal_error()` for the distance and heading error, and `PurePursuit(track=)` can
+follow the path with a trailer, for example to reverse one along a path. Arguments that
+took `**kwargs` have explicit names, and the old names still work and warn.
+Animations take a `(sx, sy)` scale, an `origin_style` marker for the vehicle origin, and
+a `hitch_style`.
+
+**Changed behavior: vehicle origin and `run(control=)`.** A `VehiclePolygon` or
+`VehicleIcon` now has its origin at the rear for every shape; the `"car"` shape and icons
+turned about their middle, and now turn about the rear axle, as the models do (`origin=`
+moves it). `veh.run(control=...)` is for that run only: it used to replace the vehicle's
+control for good. The default `redcar` icon is cropped tightly (`rtb-data` 2.0.1) and draws
+about a third larger at the same `scale`, so figures regenerated with this version, for
+example in the mobile robot chapters of *Robotics, Vision & Control*, differ from the
+printed ones.
+
+**Mobile planners and estimators.** A number of bugs fixed: D* plans are rebuilt and
+traversed costs reported, Dubins distances are in workspace units, PRM rejects maps with
+no free cells, occupancy updates are clipped to the grid, particles are sampled from the
+weighted cumulative distribution, sensor Jacobians resolve landmark indices, and reverse
+motion is kept in odometry.
+
+**Dynamics: friction and joint dynamics.** `jointdynamics()` and inverse dynamics now
+honour a joint's `flip`, divide the Coulomb friction by the gear ratio, use each joint's
+own velocity, and skip static links. Torques for robots that have these differ from earlier
+versions, which were wrong for them.
+
+**Robot models.** The nine Interbotix arms (`px100` to `wx250s`) had the gripper joints
+counted as arm joints, an ambiguous end-effector, a tool a few centimetres from the
+gripper, and `qr` and `qz` outside the joint limits. Each now has its arm joints, a
+`Gripper`, the tool at `ee_gripper_link`, and configurations within limits. The mobile
+base of `URDF.Frankie` is restored, the DH `UR5` matches the manufacturer's table, and
+`robot.copy()` keeps the link topology, so `copy().rne()` works.
+
+**Notebooks.** New mobile robot notebooks: a car with trailers and reversing, path
+planning, a maze, and a route through London from OpenStreetMap, which needs
+`pgraph-python` 1.1.0 for `pgraph.osm`. They run in the browser and on Colab, and the
+London notebook uses the saved map in the browser, which cannot fetch from OpenStreetMap.
+
+**Requirements.** Python 3.11 or later; `spatialmath-python` 1.1.19, `pgraph-python` 1.1.0
+and `rtb-data` 2.0.1. The package builds as a pure wheel without a compiler.
+
+**Contributors.** Sixteen people other than the maintainer contributed to this release,
+fourteen of them for the first time. Thank you.
+
 
 ## [1.5.0](https://github.com/petercorke/robotics-toolbox-python/compare/v1.4.4...v1.5.0) (2026-10-23)
 
