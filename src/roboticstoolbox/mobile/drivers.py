@@ -66,7 +66,7 @@ def goal_error(
 
     For a vehicle with trailers, pass the pose of the one that is being steered
     towards the point, from
-    :meth:`~roboticstoolbox.mobile.Vehicle.VehicleTrailer.poses`.
+    :meth:`~roboticstoolbox.mobile.VehicleTrailer.poses`.
 
     .. versionadded:: 1.6.0
     """
@@ -137,7 +137,7 @@ class VehicleDriverBase(ABC):
         being driven, ``t`` is the time, ``x`` is its state and ``goal`` is the point
         :math:`(x, y)`.  This is a vehicle control function, ``f(vehicle, t, x)``, with
         the goal added.  For a vehicle with trailers ``vehicle`` is the
-        :class:`~roboticstoolbox.mobile.Vehicle.VehicleTrailer`, and ``x`` has an
+        :class:`~roboticstoolbox.mobile.VehicleTrailer`, and ``x`` has an
         element for each trailer.  :func:`goal_error` finds the distance and heading
         error to the goal.  For example, to steer more gently as the vehicle
         gets close to the goal::
@@ -253,7 +253,7 @@ class VehicleDriverBase(ABC):
 
         A driver can be used wherever a control function ``f(vehicle, t, x)`` can.
         It is the same as :meth:`demand` for the ``vehicle``, so a driver can be given
-        to :meth:`~roboticstoolbox.mobile.Vehicle.VehicleBase.run` without being
+        to :meth:`~roboticstoolbox.mobile.VehicleBase.run` without being
         attached to the vehicle first.
 
         .. versionadded:: 1.6.0
@@ -652,7 +652,7 @@ class PurePursuit(VehicleDriverBase):
         The closest point on the path, the lookahead distance and the goal are all
         found from the position of the part of the vehicle given by ``track``.  By
         default that is the vehicle, and for a
-        :class:`~roboticstoolbox.mobile.Vehicle.VehicleTrailer` the lead vehicle.
+        :class:`~roboticstoolbox.mobile.VehicleTrailer` the lead vehicle.
         ``track`` can be one of its trailers, or its lead vehicle, which has to be
         part of the vehicle being driven, or the driver raises a ``ValueError`` when
         the run is started.  The ``controller`` is what turns the goal into a demand

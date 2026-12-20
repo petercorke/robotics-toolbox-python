@@ -51,6 +51,11 @@ chooses waypoints inside the workspace of the vehicle it is attached to, and an
 :class:`~roboticstoolbox.mobile.EKF.EKF` that is animated shows the vehicle in the
 workspace of its map.
 
+A single run of a vehicle can use a workspace of its own, ``veh.run(workspace=...)``, which
+is the workspace of the animation for that run only.  If the plot follows the vehicle,
+``follow=True``, the workspace is the size of the view and not a fixed region, and one
+must be given.  A vehicle with trailers has the workspace of its lead vehicle.
+
 Classes never modify the workspace of another object other than through its
 public ``workspace`` property.
 

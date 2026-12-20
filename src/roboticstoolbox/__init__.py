@@ -69,6 +69,8 @@ __all__ = [
     "Bicycle",
     "Unicycle",
     "DiffSteer",
+    "VehicleTrailer",
+    "Trailer",
     "VehicleAnimationBase",
     "VehicleMarker",
     "VehiclePolygon",

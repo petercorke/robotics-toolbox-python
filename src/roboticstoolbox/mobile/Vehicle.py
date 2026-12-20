@@ -146,6 +146,10 @@ def _refresh_animation_frame(
 
 
 class Trailer:
+    """
+    Trailer kinematic model
+    """
+
     def __init__(
         self,
         L1: float = 1.0,
@@ -1729,149 +1733,12 @@ class DiffSteer(Unicycle):
         return np.r_[v * cos(theta), v * sin(theta), vdiff / self._W]
 
 
-# ========================================================================= #
-
-
-class DiffSteerTrailer(Unicycle):
-    def __init__(
-        self,
-        W: float = 1,
-        L1: float = 1,
-        L2: float = 1,
-        x0: ArrayLike = [0.0, 0, 0, 0],
-        trailer: VehicleAnimationBase | None = None,
-        **kwargs: Any,
-    ) -> None:
-        r"""
-        Create differential steering kinematic model with trailer
-
-        :param W: vehicle width, defaults to 1
-        :type W: float, optional
-        :param L1: distance from rear axle to trailer hitch, defaults to 1
-        :type L1: float, optional
-        :param L2: distance from trailer hitch to trailer axle, defaults to 1
-        :type L2: float, optional
-        :param kwargs: additional arguments passed to :class:`VehicleBase`
-            constructor
-
-        Model the motion of a unicycle model with equations of motion given by:
-
-        .. math::
-
-            \dot{x} &= v \cos \theta \\
-            \dot{y} &= v \sin \theta \\
-            \dot{\theta} &= \omega \\
-            \dot{\delta} &= \frac{v}{L_1} \sin(\theta - \delta)
-
-        where :math:`v = (v_R + v_L)/2` is the velocity in body frame x-direction, 
-        :math:`\omega = (v_R - v_L)/W` is the turn rate, and :math:`\delta` is the
-        hitch angle.
-
-        .. seealso:: :meth:`f` :meth:`deriv` :meth:`Fx` meth:`Fv` :class:`Vehicle`
-        """
-        super().__init__(**kwargs)
-        self._x0 = np.r_[x0]
-        self._x = x0.copy()  # type: ignore[union-attr]  # a list in practice
-        self._W = W
-        self._L1 = L1
-        self._L2 = L2
-        self._animation_trailer = trailer
-        self._v_prev_L = [0]
-        self._v_prev_R = [0]
-
-    def __str__(self) -> str:
-
-        s = super().__str__()
-        return s
-
-    def init(
-        self,
-        x0: ArrayLike | None = None,
-        control: ControlLike | None = None,
-        animate: bool = True,
-    ) -> None:
-        super().init(x0=x0, control=control, animate=animate)
-        if self._animation_trailer is not None:
-            # add trailer animation to axis
-            self._animation_trailer.add(ax=self._ax)
-
-    def plot(self, x: ArrayLike) -> None:
-        assert self._animation is not None  # nosec B101: narrows the type for mypy
-        assert self._animation_trailer is not None  # nosec B101: narrows the type for mypy
-        self._animation.update(x[:3])  # show robot
-        self._follow_view(x)
-
-        theta = x[2]
-        eta = theta + x[3]
-        Q = (
-            x[:2]
-            - self._L1 * np.r_[cos(theta), sin(theta)]
-            - self._L2 * np.r_[cos(eta), sin(eta)]
-        )
-        self._animation_trailer.update(np.concatenate((Q, [eta])))  # show trailer
-
-    def deriv(self, x: ArrayLike, u: ArrayLike, limits: bool = True) -> NDArray:
-        r"""
-        Time derivative of state
-
-        :param x: vehicle state :math:`(x, y, \theta, \delta)`
-        :type x: array_like(3)
-        :param u: Desired vehicle inputs :math:`(v_L, v_R)`
-        :type u: array_like(2)
-        :param limits: limits are applied to input, default True
-        :type limits: bool
-        :return: state derivative :math:`(\dot{x}, \dot{y}, \dot{\theta})`
-        :rtype: ndarray(3)
-
-        Returns the time derivative of state (4x1) at the state ``x`` with left and
-        right wheel speeds ``u``.
-
-        .. math::
-
-            \dot{x} &= v \cos \theta \\
-            \dot{y} &= v \sin \theta \\
-            \dot{\theta} &= \omega \\
-            \dot{\delta} &= \frac{v}{L_1} \sin(\theta - \delta)
-
-        where :math:`v = (v_R + v_L)/2` is the velocity in body frame x-direction, and 
-        :math:`\omega = (v_R - v_L)/W` is the turn rate.
-
-        If ``limits`` is True then speed and acceleration limits are applied to the
-        wheel speeds ``u``.
-
-        .. seealso:: :meth:`f`
-        """
-        if limits:
-            u = self.u_limited(u, update=False)
-        # unpack some variables
-        theta = x[2]
-        delta = x[3]
-        vleft = u[0]
-        vright = u[1]
-
-        # convert wheel speeds to forward and differential velocity
-        v = (vright + vleft) / 2.0
-        vdiff = vright - vleft
-
-        # xd yd thetad
-        X = np.r_[v * cos(theta), v * sin(theta), vdiff / self._W, 0]
-
-        hx = X[0] + self._L1 * X[2] * sin(theta)
-        hy = X[1] - self._L1 * X[2] * cos(theta)
-
-        # trailer kino-dynamics
-        if X[2] > 0.01:
-            pass
-        eta = theta + delta
-        etad = (hy * cos(eta) - hx * sin(eta)) / self._L2
-        X[3] = etad - X[2]  # deltad = etad - thetad
-        print(X[2], eta, etad)
-
-        return X
-
-
 # composite of vehicle + trailers
 class VehicleTrailer(VehicleBase):
+    """
+    Composite of a vehicle and one or more trailers
+    """
+
     def __init__(
         self,
         vehicle: VehicleBase,
@@ -1886,17 +1753,17 @@ class VehicleTrailer(VehicleBase):
         :type vehicle: :class:`VehicleBase` such as `Bicycle`, `Unicycle` or `DiffSteer`
         :param trailers: trailer model or list of trailer models
         :type trailers: :class:`Trailer` or list of :class:`Trailer`
-        :param x0: initial state, defaults to [0, 0, 0, 0, ...]
+        :param x0: initial state, defaults to the initial state of `vehicle` followed
+            by zero hitch angles
         :type x0: array_like(3+m) where `m` is the number of trailers
-        :param kwargs: additional arguments passed to :class:`VehicleBase`
-            constructor
+        :param verbose: print debug information while simulating, defaults to False
 
         The vehicle motion model is defined by `vehicle`.  The trailers have car-like
         kinematics with a lateral non-sliding constraint.  Each trailer is connected to
         the preceding one (vehicle or trailer) by a hitch defined by two lengths `L1` and `L2`.
 
         The state of the system is :math:`(x, y, \theta, \delta_i, \cdots)` where
-        :math:`(x,y)` is the position of the centre of vehicle, :math:`\theta` is the
+        :math:`(x,y)` is the position of the vehicle reference point (the centre of its rear axle), :math:`\theta` is the
         heading angle, and :math:`\delta_i` is the hitch angle for the `i`-th trailer,
         which is :math:`\delta_0 = \phi_0 - \theta` and :math:`\delta_i = \phi_i -
         \phi_{i-1}` for `i=1..m-1` where :math:`\phi_i` is the heading of the `i`-th
@@ -2270,14 +2137,6 @@ if __name__ == "__main__":
     print(vt.deriv([0, 0, 0, 0], [1, 1]))
     vt.run(10)
     print(veh.x_hist)
-
-    # a = rtb.VehiclePolygon(shape="car", color="blue")
-    # t = rtb.VehiclePolygon(shape="car", color="red")
-    # veh = DiffSteerTrailer(animation=a, trailer=t, workspace=10)
-    # veh.control = control
-    # time.sleep(5)
-    # veh.run(10)
-    # print(veh.x_hist)
 
     # a = rtb.VehicleMarker(marker="s", markerfacecolor="b")
     # veh = rtb.Bicycle(animation=a, workspace=10)
