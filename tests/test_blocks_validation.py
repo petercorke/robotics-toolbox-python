@@ -7,7 +7,23 @@ import roboticstoolbox as rtb
 
 pytest.importorskip("bdsim")
 
-from roboticstoolbox.blocks.arm import CirclePath, Traj  # noqa: E402
+from roboticstoolbox.blocks.arm import CirclePath, FKine, IKine, Traj  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "block, key", [(FKine, "include_base"), (IKine, "joint_limits")]
+)
+def test_kinematics_args_are_per_instance(
+    block: type[FKine] | type[IKine], key: str
+) -> None:
+    robot = rtb.models.ETS.Panda()
+    first = block(robot)
+    second = block(robot)
+    first.args[key] = False
+    assert second.args == {}
+
+    options: dict[str, bool] = {}
+    assert block(robot, args=options).args is options
 
 
 def test_circlepath_centre_must_be_a_3_vector():
