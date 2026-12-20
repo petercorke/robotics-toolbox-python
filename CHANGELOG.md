@@ -102,6 +102,9 @@ base of `URDF.Frankie` is restored, the DH `UR5` matches the manufacturer's tabl
 planning, a maze, and a route through London from OpenStreetMap, which needs
 `pgraph-python` 1.1.0 for `pgraph.osm`. They run in the browser and on Colab, and the
 London notebook uses the saved map in the browser, which cannot fetch from OpenStreetMap.
+The browser notebooks now run on current Pyodide (Python 3.14). A browser without
+WebAssembly JSPI (Safari before 27, Firefox before 153) is told so by a banner, and
+needs a newer version to run them.
 
 **Requirements.** Python 3.11 or later; `spatialmath-python` 1.1.19, `pgraph-python` 1.1.0
 and `rtb-data` 2.0.1. The package builds as a pure wheel without a compiler.
