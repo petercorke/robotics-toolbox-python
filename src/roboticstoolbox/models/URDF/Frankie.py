@@ -1,8 +1,11 @@
-#!/usr/bin/env python
 
+from __future__ import annotations
+
+#!/usr/bin/env python
 import numpy as np
-from roboticstoolbox.models.URDF.URDFRobot import URDFRobot
 from spatialmath import SE3
+
+from roboticstoolbox.models.URDF.URDFRobot import URDFRobot
 
 
 class Frankie(URDFRobot):
@@ -13,8 +16,10 @@ class Frankie(URDFRobot):
     from a URDF file.  The model describes its kinematic and graphical
     characteristics.
 
-    The model is loaded via the `robot_descriptions
-    <https://github.com/robot-descriptions/robot_descriptions.py>`_ package.
+    The model is a mobile manipulator: a non-holonomic base (rotation about the
+    vertical axis, joint 0, then translation along its x-axis, joint 1) carrying
+    a Franka Emika Panda arm (joints 2 to 8), 9 joints in all.  For an
+    omnidirectional base see :class:`~roboticstoolbox.models.URDF.FrankieOmni.FrankieOmni`.
 
     .. runblock:: pycon
 
@@ -27,33 +32,35 @@ class Frankie(URDFRobot):
     - qz, zero joint angle configuration, 'L' shaped configuration
     - qr, vertical 'READY' configuration
 
-    Loaded via the `robot_descriptions
-    <https://github.com/robot-descriptions/robot_descriptions.py>`_ package
-    (real inertial data, plain-mesh collision geometry), unlike
-    :class:`~roboticstoolbox.models.URDF.Panda.Panda`'s bundled default. See
-    the wiki's `Panda models
+    It is loaded from the bundled ``qut_frankie_description`` xacro, which has
+    no inertial data, so the dynamics methods (:meth:`rne`, :meth:`inertia`,
+    :meth:`gravload`) raise ``ValueError``.  See the wiki's `Panda models
     <https://github.com/petercorke/robotics-toolbox-python/wiki/Panda-models>`_
-    page for why the two differ.
+    page.
+
+    .. versionchanged:: 1.6.0
+        Restored the mobile base.  Since 1.5.0 this was just a Panda arm, with 7
+        joints and no base, which broke the holistic mobile manipulation examples.
 
     .. codeauthor:: Jesse Haviland
     .. sectionauthor:: Peter Corke
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
-            "panda",
+            "qut_frankie_description/robots/frankie_arm_hand.urdf.xacro",
             manufacturer="Franka Emika",
-            gripper_link_index=9,
+            gripper_link_index=12,
         )
 
         self.grippers[0].tool = SE3(0, 0, 0.1034)
 
         self.qdlim = np.array(
-            [2.1750, 2.1750, 2.1750, 2.1750, 2.6100, 2.6100, 2.6100, 3.0, 3.0]
+            [4.0, 4.0, 2.1750, 2.1750, 2.1750, 2.1750, 2.6100, 2.6100, 2.6100, 3.0, 3.0]
         )
 
-        self.qr = np.array([0, -0.3, 0, -2.2, 0, 2.0, np.pi / 4])
-        self.qz = np.zeros(7)
+        self.qr = np.array([0, 0, 0, -0.3, 0, -2.2, 0, 2.0, np.pi / 4])
+        self.qz = np.zeros(9)
 
         self.addconfiguration("qr", self.qr)
         self.addconfiguration("qz", self.qz)

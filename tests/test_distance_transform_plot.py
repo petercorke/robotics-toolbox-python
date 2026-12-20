@@ -19,11 +19,11 @@ def test_distance_transform_plot_colorbar_without_explicit_axes():
 def test_distance_transform_next_before_plan_raises():
     # Regression test: next() used to call the undefined name Error(...)
     # instead of raising, so calling it before plan() crashed with
-    # NameError rather than the intended ValueError.
+    # NameError rather than the intended error, now a RuntimeError.
     floorplan = np.zeros((10, 10), dtype=int)
     planner = rtb.DistanceTransformPlanner(floorplan, inflate=1)
 
-    with pytest.raises(ValueError, match="No distance map computed"):
+    with pytest.raises(RuntimeError, match="no plan computed"):
         planner.next((0, 0))
 
 
@@ -47,3 +47,16 @@ def test_distancexform_animate():
 
     assert planner.distancemap is not None
     plt.close("all")
+
+
+def test_distance_transform_plot_3d_path_style_format_string():
+    planner = rtb.DistanceTransformPlanner(np.zeros((10, 10), dtype=int))
+    planner.plan((8, 8))
+    path = planner.query((1, 1))
+    try:
+        ax = planner.plot_3d(path, path_style="r--", block=None)
+        (line,) = ax.lines
+        assert line.get_color() == "r"
+        assert line.get_linestyle() == "--"
+    finally:
+        plt.close("all")

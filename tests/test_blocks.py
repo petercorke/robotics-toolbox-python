@@ -2,8 +2,6 @@
 
 import unittest
 
-from bdsim import BDSim
-from bdsim.block import Block
 
 from spatialmath import SE3
 from spatialmath.base import tr2x
@@ -130,6 +128,44 @@ class RobotBlockTest(unittest.TestCase):
         nt.assert_equal(block.test_output(tau, x=x)[0], q)
         nt.assert_equal(block.getstate0(), x)
 
+    def test_fdyn_qdd_is_always_an_array(self):
+        # bdsim checks that an output keeps its type; qdd used to be None until
+        # the first deriv()
+        robot = rtb.models.DH.Puma560()
+        q = robot.configs["qn"]
+        block = FDyn(robot, q)
+        x = np.r_[q, np.zeros((6,))]
+        tau = [6, 5, 4, 3, 2, 1]
+
+        qdd = block.test_output(tau, x=x)[2]
+        self.assertIsInstance(qdd, np.ndarray)
+        nt.assert_equal(qdd, np.zeros((6,)))
+
+        block.test_deriv(tau, x=x)
+        nt.assert_array_almost_equal(
+            block.test_output(tau, x=x)[2], robot.accel(q, np.zeros((6,)), tau)
+        )
+
+        # a new run starts again from the placeholder
+        block.reset()
+        nt.assert_equal(block.test_output(tau, x=x)[2], np.zeros((6,)))
+
+    def test_fdyn_runs_twice(self):
+        # a diagram with FDyn simulates, twice, with its qdd output watched
+        import bdsim
+
+        robot = rtb.models.DH.Puma560()
+        sim = bdsim.BDSim(graphics=False, animation=False, quiet=True)
+        bd = sim.blockdiagram()
+        tau = bd.CONSTANT([6, 5, 4, 3, 2, 1])
+        fdyn = bd.FDYN(robot, robot.configs["qn"])
+        bd.connect(tau, fdyn)
+        bd.compile()
+
+        first = sim.run(bd, T=0.01, dt=0.001, watch=[fdyn[2]])
+        second = sim.run(bd, T=0.01, dt=0.001, watch=[fdyn[2]])
+        nt.assert_array_almost_equal(first.y, second.y)
+
     @unittest.skip
     def test_fdyn_x(self):
         robot = rtb.models.DH.Puma560()
@@ -147,13 +183,44 @@ class RobotBlockTest(unittest.TestCase):
         nt.assert_equal(block.output()[0], tr2x(robot.fkine(q).A))
         nt.assert_equal(block.getstate0(), x)
 
-    @unittest.skip("cant test bdsim plot blocks")
-    def test_armplot(self):
+    def test_armplot_follows_its_input(self):
+        # the plot made by start() holds the initial pose, so ArmPlot has to
+        # move it, otherwise the arm stays where it started
+        import matplotlib
 
+        matplotlib.use("Agg")
+        import bdsim
+
+        robot = rtb.models.DH.Puma560()
+        q0 = robot.configs["qr"]
+        qf = robot.configs["qz"]
+
+        sim = bdsim.BDSim(graphics=True, animation=False, quiet=True)
+        bd = sim.blockdiagram()
+        traj = bd.JTRAJ(q0, qf, T=1)
+        arm = bd.ARMPLOT(robot, q0=q0)
+        bd.connect(traj[0], arm)
+        bd.compile()
+        sim.run(bd, T=1, dt=0.1)
+
+        # the last link point drawn is where the arm ended up
+        (robot_plot,) = arm.env.robots
+        drawn = np.array(robot_plot.links[-1].get_data_3d())[:, -1]
+        nt.assert_array_almost_equal(drawn, robot.fkine(qf).t, decimal=3)
+        self.assertFalse(np.allclose(drawn, robot.fkine(q0).t))
+
+    def test_armplot_updates_pose_without_graphics(self) -> None:
         robot = rtb.models.ETS.Panda()
         q = robot.configs["qr"]
-
         block = ArmPlot(robot)
+        state = State()
+        state.options.graphics = False
+        block.start(state)
+        self.assertIsNone(block.env)
+
+        # bdsim's notebook backend calls _set_pose even without a plot.
+        block._set_pose(q)
+        nt.assert_array_equal(robot.q, q)
 
 
 class SpatialBlockTest(unittest.TestCase):
@@ -217,6 +284,11 @@ class SpatialBlockTest(unittest.TestCase):
         nt.assert_array_almost_equal(block.test_output(t=0)[0], T1)
         nt.assert_array_almost_equal(block.test_output(t=5)[0], T2)
 
+    def test_pose_output_names(self):
+        # an output named like the parameter T could not be reached by name
+        for block in (Point2Tr(), CTraj(SE3(), SE3.Tx(1), T=5)):
+            self.assertEqual(block.pose.port, 0)
+
     def test_trapezoidal(self):
 
         block = Trapezoidal(2, 3, T=5)
@@ -231,6 +303,23 @@ class SpatialBlockTest(unittest.TestCase):
         out = block.test_output(t=5)
         nt.assert_array_almost_equal(out[0], 3)
         nt.assert_array_almost_equal(out[1], 0)
+
+    def test_lspb_deprecated_alias(self):
+        # LSPB was renamed Trapezoidal without an alias, so diagrams made before
+        # the rename, such as RVC3's ploop_test.bd, would not load
+        self.assertTrue(issubclass(LSPB, Trapezoidal))
+
+        with self.assertWarns(FutureWarning):
+            block = LSPB(2, 3, T=5)
+
+        s = State()
+        block.start(s)
+        new = Trapezoidal(2, 3, T=5)
+        new.start(s)
+        for t in (0, 2.5, 5):
+            nt.assert_array_almost_equal(
+                block.test_output(t=t)[0], new.test_output(t=t)[0]
+            )
 
     def test_circlepath(self):
 
@@ -315,6 +404,76 @@ class MobileBlockTest(unittest.TestCase):
 
         nt.assert_array_almost_equal(block.test_output(5, -5, x=x)[0], x)
         nt.assert_array_almost_equal(block.test_deriv(5, -5, x=x), [0, 0, -10/2])
+
+    def test_default_x0(self):
+        # without x0 the initial state is zero, for each of the vehicle blocks
+        for cls in (Bicycle, Unicycle, DiffSteer):
+            with self.subTest(block=cls.__name__):
+                block = cls()
+                nt.assert_array_equal(block._x0, [0, 0, 0])
+
+    def test_x0_wrong_length(self):
+        for cls in (Bicycle, Unicycle, DiffSteer):
+            with self.subTest(block=cls.__name__):
+                with self.assertRaises(ValueError):
+                    cls(x0=[0, 0])
+
+    def test_x0_is_array(self):
+        for cls in (Bicycle, Unicycle, DiffSteer):
+            with self.subTest(block=cls.__name__):
+                block = cls(x0=[1, 2, 3])
+                self.assertIsInstance(block._x0, np.ndarray)
+                nt.assert_array_equal(block._x0, [1, 2, 3])
+
+    def test_vehicleplot_defaults_are_not_shared(self):
+        # a size given to one VehiclePlot must not leak into the next
+        from unittest import mock
+
+        from roboticstoolbox import mobile
+
+        with mock.patch.object(mobile, "VehiclePolygon") as polygon:
+            VehiclePlot(size=3)
+            VehiclePlot()
+        self.assertEqual(polygon.call_args_list[0].kwargs["scale"], 3)
+        self.assertNotIn("scale", polygon.call_args_list[1].kwargs)
+
+        # and a caller's dict is not modified
+        polyargs = dict(filled=False)
+        with mock.patch.object(mobile, "VehiclePolygon"):
+            VehiclePlot(size=3, polygon_style=polyargs)
+        self.assertEqual(polyargs, dict(filled=False))
+
+    def test_vehicleplot_scale(self):
+        # a 2-element scale applies to both axes
+        block = VehiclePlot(limits=[0, 10])
+        self.assertEqual(list(block.limits), [0, 10, 0, 10])
+        block = VehiclePlot(limits=np.array([0, 10]))
+        self.assertEqual(list(block.limits), [0, 10, 0, 10])
+        block = VehiclePlot(limits=[0, 10, -1, 1])
+        self.assertEqual(list(block.limits), [0, 10, -1, 1])
+
+    def test_vehicleplot_deprecated_names(self):
+        from unittest import mock
+
+        from roboticstoolbox import mobile
+
+        def init(ax):
+            pass
+
+        for old, new, value in [
+            ("path", "path_style", "r--"),
+            ("init", "init_func", init),
+            ("scale", "limits", [0, 5, 0, 5]),
+            ("polyargs", "polygon_style", dict(alpha=0.5)),
+        ]:
+            with self.subTest(old=old):
+                with mock.patch.object(mobile, "VehiclePolygon") as polygon:
+                    with self.assertWarns(DeprecationWarning):
+                        block = VehiclePlot(**{old: value})
+                if new == "polygon_style":
+                    self.assertEqual(polygon.call_args.kwargs["alpha"], 0.5)
+                else:
+                    self.assertEqual(getattr(block, new), value)
 
     @unittest.skip("cant test bdsim plot blocks")
     def test_vehicleplot(self):

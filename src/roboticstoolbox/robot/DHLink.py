@@ -3,20 +3,25 @@
 @author: Jesse Haviland
 """
 
+from __future__ import annotations
+
+from copy import deepcopy
+from functools import wraps
+from typing import Any
+
+from numpy import array, cos, sin
+from spatialmath import SE3
+
 # import numpy as np
 # from spatialmath import SE3
 import roboticstoolbox as rp
-from roboticstoolbox.robot.Link import Link, _dirties_frne, _copy_shapes
-from roboticstoolbox.ets.ETS import ETS
 from roboticstoolbox.ets.ET import ET
-from spatialmath import SE3
-from functools import wraps
-from numpy import ndarray, cos, sin, array
-from copy import deepcopy
+from roboticstoolbox.ets.ETS import ETS
+from roboticstoolbox.robot.Link import Link, _copy_shapes, _dirties_frne
 from roboticstoolbox.tools.types import ArrayLike
 
 
-def _check_rne(func):
+def _check_rne(func: Any) -> Any:
     """
     @_check_rne decorator
 
@@ -32,11 +37,11 @@ def _check_rne(func):
     If this is the case, then the parameters are re-serialized prior to
     invoking inverse dynamics.
 
-    :seealso: :func:`Link._listen_dyn`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Link.Link._listen_dyn`
     """
 
     @wraps(func)
-    def wrapper_check_rne(*args, **kwargs):
+    def wrapper_check_rne(*args: Any, **kwargs: Any) -> Any:
         if args[0]._frne is None or args[0]._frne_stale:
             args[0]._copy_to_cpp()
         return func(*args, **kwargs)
@@ -50,25 +55,25 @@ try:  # pragma: no cover
     # print('Using SymPy')
     import sympy as sym
 
-    def _issymbol(x):  # type: ignore
+    def _issymbol(x: Any) -> Any:
         return isinstance(x, sym.Expr)
 
 except ImportError:
 
-    def _issymbol(x):  # pylint: disable=unused-argument
+    def _issymbol(x: Any) -> Any:  # pylint: disable=unused-argument
         return False
 
 
-def _cos(theta) -> float:
+def _cos(theta: Any) -> float:
     if _issymbol(theta):
-        return sym.cos(theta)  # type: ignore
+        return sym.cos(theta)
     else:
         return cos(theta)
 
 
-def _sin(theta) -> float:
+def _sin(theta: Any) -> float:
     if _issymbol(theta):
-        return sym.sin(theta)  # type: ignore
+        return sym.sin(theta)
     else:
         return sin(theta)
 
@@ -94,23 +99,24 @@ class DHLink(Link):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
-    :references:
-        - Robotics, Vision & Control, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
+
+    - Robotics, Vision & Control, P. Corke, Springer 2023, Chap 7.
 
     """
 
@@ -125,8 +131,8 @@ class DHLink(Link):
         offset: float = 0,
         flip: bool = False,
         qlim: ArrayLike | None = None,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         super().__init__(**kwargs)
 
         ets = self._to_ets(sigma, theta, d, alpha, a, offset, flip, mdh)
@@ -152,7 +158,8 @@ class DHLink(Link):
         self.offset = offset
         self.id = None
         self.mesh = None
-        self.number = None
+        # set when the link is added to a robot
+        self.number = None  # type: ignore[assignment]
 
     def _to_ets(self, sigma: int, theta: float, d: float, alpha: float, a: float, offset: float, flip: bool, mdh: bool) -> ETS:
         ets = ETS()
@@ -311,7 +318,7 @@ class DHLink(Link):
 
     #     return new_links
 
-    def __add__(self, L):
+    def __add__(self, L: Any) -> Any:
         if isinstance(L, DHLink):
             return rp.DHRobot([self, L])
 
@@ -336,7 +343,7 @@ class DHLink(Link):
         else:
             raise TypeError("Cannot add a Link with a non Link object")
 
-    def __str__(self):
+    def __str__(self) -> str:
 
         s = ""
 
@@ -359,9 +366,9 @@ class DHLink(Link):
             )
         return s
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         name = self.__class__.__name__
-        args = []
+        args: list[str] = []
         if self.isrevolute:
             self._format_param(args, "d")
         else:
@@ -371,7 +378,7 @@ class DHLink(Link):
         args.extend(super()._params())
         return name + "(" + ", ".join(args) + ")"
 
-    def __deepcopy__(self, memo):
+    def __deepcopy__(self, memo: Any) -> Any:
         kwargs = {
             "name": deepcopy(self.name),
             "joint_name": deepcopy(self._joint_name),
@@ -417,7 +424,7 @@ class DHLink(Link):
     # -------------------------------------------------------------------------- #
 
     @property
-    def theta(self):
+    def theta(self) -> Any:
         """
         Get/set joint angle.
 
@@ -431,7 +438,7 @@ class DHLink(Link):
 
     @theta.setter
     @_dirties_frne
-    def theta(self, theta_new):
+    def theta(self, theta_new: Any) -> None:
         if not self.sigma and theta_new != 0.0:
             raise ValueError("theta is not valid for revolute joints")
         else:
@@ -440,7 +447,7 @@ class DHLink(Link):
     # -------------------------------------------------------------------------- #
 
     @property
-    def d(self):
+    def d(self) -> Any:
         """
         Get/set link offset.
 
@@ -454,7 +461,7 @@ class DHLink(Link):
 
     @d.setter
     @_dirties_frne
-    def d(self, d_new):
+    def d(self, d_new: Any) -> None:
         if self.sigma and d_new != 0.0:
             raise ValueError("f is not valid for prismatic joints")
         else:
@@ -463,7 +470,7 @@ class DHLink(Link):
     # -------------------------------------------------------------------------- #
 
     @property
-    def a(self):
+    def a(self) -> Any:
         """
         Get/set link length.
 
@@ -477,13 +484,13 @@ class DHLink(Link):
 
     @a.setter
     @_dirties_frne
-    def a(self, a_new):
+    def a(self, a_new: Any) -> None:
         self._a = a_new
 
     # -------------------------------------------------------------------------- #
 
     @property
-    def alpha(self):
+    def alpha(self) -> Any:
         """
         Get/set link twist.
 
@@ -497,19 +504,20 @@ class DHLink(Link):
 
     @alpha.setter
     @_dirties_frne
-    def alpha(self, alpha_new):
+    def alpha(self, alpha_new: Any) -> None:
         self._alpha = alpha_new
 
     # -------------------------------------------------------------------------- #
 
     @property
-    def sigma(self):
+    def sigma(self) -> Any:
         """
         Get/set joint type.
 
         :returns: joint type
         :rtype: int
-        :seealso: :func:`isrevolute`, :func:`isprismatic`
+
+        .. seealso:: :func:`isrevolute`, :func:`isprismatic`
 
         - ``link.sigma`` is the joint type
         - ``link.sigma = ...`` checks and sets the joint type
@@ -520,13 +528,13 @@ class DHLink(Link):
 
     @sigma.setter
     @_dirties_frne
-    def sigma(self, sigma_new):
+    def sigma(self, sigma_new: Any) -> None:
         self._sigma = sigma_new
 
     # -------------------------------------------------------------------------- #
 
     @property
-    def mdh(self):
+    def mdh(self) -> Any:
         """
         Get/set kinematic convention.
 
@@ -543,13 +551,13 @@ class DHLink(Link):
 
     @mdh.setter
     @_dirties_frne
-    def mdh(self, mdh_new):
+    def mdh(self, mdh_new: Any) -> None:
         self._mdh = int(mdh_new)
 
     # -------------------------------------------------------------------------- #
 
     @property
-    def offset(self):
+    def offset(self) -> Any:
         """
         Get/set joint variable offset
 
@@ -568,12 +576,12 @@ class DHLink(Link):
         return self._offset
 
     @offset.setter
-    def offset(self, offset_new):
+    def offset(self, offset_new: Any) -> None:
         self._offset = offset_new
 
     # -------------------------------------------------------------------------- #
 
-    def A(self, q: float) -> SE3:
+    def A(self, q: float = 0.0) -> SE3:
         r"""
         Link transform matrix
 
@@ -609,7 +617,7 @@ class DHLink(Link):
             - The computation is different for standard and modified
               Denavit-Hartenberg parameters.
 
-        :seealso: :class:`RevoluteDH`, :class:`PrismaticDH`,
+        .. seealso:: :class:`RevoluteDH`, :class:`PrismaticDH`,
             :class:`RevoluteMDH`, :class:`PrismaticMDH`
         """
 
@@ -656,14 +664,14 @@ class DHLink(Link):
         return SE3(T, check=False)
 
     @property
-    def isrevolute(self):
+    def isrevolute(self) -> Any:
         """
         Checks if the joint is of revolute type
 
         :return: True if revolute
         :rtype: bool
 
-        :seealso: :func:`sigma`
+        .. seealso:: :func:`sigma`
         """
 
         if not self.sigma:
@@ -672,14 +680,14 @@ class DHLink(Link):
             return False
 
     @property
-    def isprismatic(self):
+    def isprismatic(self) -> Any:
         """
         Checks if the joint is of prismatic type
 
         :return: True if prismatic
         :rtype: bool
 
-        :seealso: :func:`sigma`
+        .. seealso:: :func:`sigma`
         """
 
         if self.sigma:
@@ -703,19 +711,19 @@ class RevoluteDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the :class:`DHLink` class for a revolute joint that holds all
@@ -725,16 +733,23 @@ class RevoluteDH(DHLink):
     :math:`\underbrace{\mathbf{T}_{rz}(q_i)}_{\mbox{variable}} \cdot \mathbf{T}_{tz}(d_i) \cdot \mathbf{T}_{tx}(a_i) \cdot \mathbf{T}_{rx}(\alpha_i)`
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
 
-    :seealso: :func:`PrismaticDH`, :func:`DHLink`, :func:`RevoluteMDH`
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+
+    .. seealso:: :func:`PrismaticDH`, :func:`DHLink`, :func:`RevoluteMDH`
     """
 
     def __init__(
-        self, d: float = 0.0, a: float = 0.0, alpha: float = 0.0, offset: float = 0.0,
-        qlim: ArrayLike | None = None, flip: bool = False, **kwargs
-    ):
+        self,
+        d: float = 0.0,
+        a: float = 0.0,
+        alpha: float = 0.0,
+        offset: float = 0.0,
+        qlim: ArrayLike | None = None,
+        flip: bool = False,
+        **kwargs: Any,
+    ) -> None:
 
         theta = 0.0
         sigma = 0
@@ -766,19 +781,19 @@ class PrismaticDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a prismatic joint that holds all
@@ -788,16 +803,23 @@ class PrismaticDH(DHLink):
     :math:`\mathbf{T}_{rz}(\theta_i) \cdot \underbrace{\mathbf{T}_{tz}(q_i)}_{\mbox{variable}} \cdot \mathbf{T}_{tx}(a_i) \cdot \mathbf{T}_{rx}(\alpha_i)`
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
 
-    :seealso: :func:`RevoluteDH`, :func:`DHLink`, :func:`PrismaticMDH`
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+
+    .. seealso:: :func:`RevoluteDH`, :func:`DHLink`, :func:`PrismaticMDH`
     """
 
     def __init__(
-        self, theta: float = 0.0, a: float = 0.0, alpha: float = 0.0,
-        offset: float = 0.0, qlim: ArrayLike | None = None, flip: bool = False, **kwargs
-    ):
+        self,
+        theta: float = 0.0,
+        a: float = 0.0,
+        alpha: float = 0.0,
+        offset: float = 0.0,
+        qlim: ArrayLike | None = None,
+        flip: bool = False,
+        **kwargs: Any,
+    ) -> None:
 
         d = 0.0
         sigma = 1
@@ -829,19 +851,19 @@ class RevoluteMDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a revolute joint that holds all
@@ -854,16 +876,23 @@ class RevoluteMDH(DHLink):
 
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
 
-    :seealso: :func:`PrismaticMDH`, :func:`DHLink`, :func:`RevoluteDH`
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+
+    .. seealso:: :func:`PrismaticMDH`, :func:`DHLink`, :func:`RevoluteDH`
     """
 
     def __init__(
-        self, d: float = 0.0, a: float = 0.0, alpha: float = 0.0, offset: float = 0.0,
-        qlim: ArrayLike | None = None, flip: bool = False, **kwargs
-    ):
+        self,
+        d: float = 0.0,
+        a: float = 0.0,
+        alpha: float = 0.0,
+        offset: float = 0.0,
+        qlim: ArrayLike | None = None,
+        flip: bool = False,
+        **kwargs: Any,
+    ) -> None:
 
         theta = 0.0
         sigma = 0
@@ -895,19 +924,19 @@ class PrismaticMDH(DHLink):
     :type qlim: ndarray(2,)
     :param flip: joint moves in opposite direction
 
-    :param m: dynamic - link mass
+    :param m: dynamic - link mass, default 0
     :type m: float
-    :param r: dynamic - position of COM with respect to link frame
+    :param r: dynamic - position of COM with respect to link frame, default [0, 0, 0]
     :type r: ndarray(3,)
-    :param I: dynamic - inertia of link with respect to COM
+    :param I: dynamic - inertia of link with respect to COM, default zeros(3,3)
     :type I: ndarray
-    :param Jm: dynamic - motor inertia
+    :param Jm: dynamic - motor inertia, default 0
     :type Jm: float
-    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻]
+    :param B: dynamic - motor viscous friction: B=B⁺=B⁻, [B⁺, B⁻], default 0
     :type B: float, or ndarray(2,)
-    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻]
+    :param Tc: dynamic - motor Coulomb friction [Tc⁺, Tc⁻], default [0, 0]
     :type Tc: ndarray(2,)
-    :param G: dynamic - gear ratio
+    :param G: dynamic - gear ratio, default 1 (motor directly coupled to the joint)
     :type G: float
 
     A subclass of the DHLink class for a prismatic joint that holds all
@@ -920,16 +949,23 @@ class PrismaticMDH(DHLink):
 
     where :math:`q_i` is the joint variable.
 
-    :references:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+    .. rubric:: References
 
-    :seealso: :func:`RevoluteMDH`, :func:`DHLink`, :func:`PrismaticDH`
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 7.
+
+    .. seealso:: :func:`RevoluteMDH`, :func:`DHLink`, :func:`PrismaticDH`
     """
 
     def __init__(
-        self, theta: float = 0.0, a: float = 0.0, alpha: float = 0.0,
-        offset: float = 0.0, qlim: ArrayLike | None = None, flip: bool = False, **kwargs
-    ):
+        self,
+        theta: float = 0.0,
+        a: float = 0.0,
+        alpha: float = 0.0,
+        offset: float = 0.0,
+        qlim: ArrayLike | None = None,
+        flip: bool = False,
+        **kwargs: Any,
+    ) -> None:
 
         d = 0.0
         sigma = 1

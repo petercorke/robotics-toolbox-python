@@ -1,11 +1,16 @@
+
+from __future__ import annotations
+
 #!/usr/bin/env python
 # Created by: Aditya Dua
 # 5 October 2017
-
 from math import pi
+from typing import Any
+
 import numpy as np
-from roboticstoolbox import DHRobot, RevoluteDH
 from spatialmath import SE3
+
+from roboticstoolbox import DHRobot, RevoluteDH
 
 
 class Orion5(DHRobot):
@@ -33,15 +38,16 @@ class Orion5(DHRobot):
       - SI units of metres are used.
       - Robot has only 4 DoF.
 
-    :references:
-        - ``https://rawrobotics.com.au/orion5``
-        - ``https://drive.google.com/file/d/0B6_9_-ZgiRdTNkVqMEkxN2RSc2c/view``
+    .. rubric:: References
+
+    - ``https://rawrobotics.com.au/orion5``
+    - ``https://drive.google.com/file/d/0B6_9_-ZgiRdTNkVqMEkxN2RSc2c/view``
 
     .. codeauthor:: Aditya Dua
     .. codeauthor:: Peter Corke
     """
 
-    def __init__(self, base=None):
+    def __init__(self, base: Any = None) -> None:
 
         mm = 1e-3
         deg = pi / 180

@@ -9,9 +9,8 @@ import unittest
 import os
 import warnings
 import spatialgeometry as sg
-from spatialmath import SE3
 from spatialmath.base import tr2jac
-from tests import skip_no_collision_checking
+from tests import fknm_compiled, skip_no_collision_checking
 
 # from spatialmath import SE3
 
@@ -598,7 +597,6 @@ class TestRobot(unittest.TestCase):
         # Cloning via Robot(other_robot) with no overrides should carry
         # over the source robot's own name/base/tool/etc, not silently
         # reset them to the class defaults.
-        from spatialmath import SE3
 
         r = rtb.models.Panda()
 
@@ -854,12 +852,11 @@ class TestRobot(unittest.TestCase):
         # session, to fail on Panda universally, tool or not: 0/10 random
         # targets converge -- a pre-existing, unrelated solver-robustness
         # gap, not something this fix touches)
-        for method, kwargs in (
-            ("ik_LM", {}),
-            ("ik_NR", {}),
-            ("ik_GN", {}),
-            ("ikine_LM", {"seed": 0}),
-        ):
+        solvers = [("ikine_LM", {"seed": 0})]
+        if fknm_compiled:
+            # the C++ solvers
+            solvers += [("ik_LM", {}), ("ik_NR", {}), ("ik_GN", {})]
+        for method, kwargs in solvers:
             sol = getattr(panda, method)(Tep, tool=tool, **kwargs)
             self.assertTrue(sol.success, msg=method)
             T_check = panda.fkine(sol.q, tool=tool)
@@ -1093,7 +1090,7 @@ class TestRobot(unittest.TestCase):
             r.jtraj(r.qz, r.qr, 5, foo=1)
 
     def test_jtraj_rejects_poses(self):
-        # deprecated in 1.4.5, the message says what to do instead
+        # deprecated in 1.5.0, the message says what to do instead
         for r in (rtb.models.Panda(), rtb.models.DH.Puma560()):
             T = r.fkine(r.qr)
 
@@ -1800,6 +1797,56 @@ class TestRobot(unittest.TestCase):
         nt.assert_almost_equal(ets.qlim, np.array([[-4, 4]]).T)
         nt.assert_almost_equal(l.qlim, np.array([-4, 4]))
         nt.assert_almost_equal(r.qlim, np.array([[-4, 4]]).T)
+
+
+    def test_dynamics_requires_dynamic_parameters(self):
+        # a kinematics-only model must raise, not return zeros or a confusing error
+        robot = rtb.models.Panda()
+        q = np.zeros(robot.n)
+        self.assertFalse(robot.hasdynamics)
+        calls = [
+            lambda: robot.gravload(q),
+            lambda: robot.inertia(q),
+            lambda: robot.coriolis(q, q),
+            lambda: robot.rne(q, q, q),
+            lambda: robot.accel(q, q, q),
+            lambda: robot.itorque(q, q),
+        ]
+        for call in calls:
+            with self.assertRaisesRegex(ValueError, "no dynamic parameters"):
+                call()
+
+    def test_hasdynamics(self):
+        self.assertTrue(rtb.models.DH.Panda().hasdynamics)
+        # the first link of the DH Puma560 has zero mass, the others do not
+        puma = rtb.models.DH.Puma560()
+        self.assertEqual(puma.links[0].m, 0)
+        self.assertTrue(puma.hasdynamics)
+        q = np.zeros(puma.n)
+        self.assertEqual(puma.gravload(q).shape, (puma.n,))
+
+    def test_table(self):
+        from ansitable import ANSITable
+
+        # the link table is the one that print(robot) shows
+        for robot in [rtb.models.ETS.Panda(), rtb.models.ETS.Puma560()]:
+            table = robot.table()
+            self.assertIsInstance(table, ANSITable)
+            self.assertIn(str(table), str(robot))
+
+            s = str(robot.table(border="ascii"))
+            self.assertFalse(any("\u2500" <= c <= "\u257f" for c in s))
+            for line in s.splitlines():
+                if line.startswith("+"):
+                    self.assertTrue(set(line) <= {"+", "-"})
+                elif line:
+                    self.assertEqual(line[0], "|")
+
+            md = table.markdown()
+            lines = [line for line in md.splitlines() if line.strip()]
+            # header row, separator row, then one row per link
+            self.assertEqual(len(lines), len(robot.links) + 2)
+            self.assertTrue(all(line.startswith("|") for line in lines))
 
 
 if __name__ == "__main__":  # pragma nocover

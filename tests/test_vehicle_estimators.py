@@ -22,6 +22,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import numpy.testing as nt
+import pytest
 
 from roboticstoolbox import (
     EKF,
@@ -32,6 +33,7 @@ from roboticstoolbox import (
     RandomPath,
     RangeBearingSensor,
     Unicycle,
+    VehicleBase,
 )
 
 T = TypeVar("T")
@@ -53,6 +55,28 @@ def numerical_jacobian(
     """Central-difference Jacobian of ``func`` at ``x``."""
     cols = [(func(x + eps * e) - func(x - eps * e)) / (2 * eps) for e in np.eye(len(x))]
     return np.column_stack(cols)
+
+
+@pytest.mark.parametrize(
+    "model, control",
+    [
+        (Bicycle, (-1.0, 0.2)),
+        (Unicycle, (-1.0, 0.2)),
+        (DiffSteer, (-1.2, -0.8)),
+        (DiffSteer, (0.2, -0.6)),
+    ],
+)
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_step_odometry_reconstructs_forward_and_reverse_motion(
+    model: type[VehicleBase], control: tuple[float, float], direction: int
+) -> None:
+    vehicle = model(x0=[2.0, -3.0, 1.2], dt=0.1)
+    initial = vehicle.x.copy()
+
+    odometry = vehicle.step(np.array(control) * direction, animate=False)
+
+    nt.assert_allclose(vehicle.f(initial, odometry), vehicle.x, atol=1e-14)
+    assert np.sign(odometry[0]) == -direction
 
 
 class TestBicycle(unittest.TestCase):
@@ -101,6 +125,36 @@ class TestBicycle(unittest.TestCase):
 
         nt.assert_array_equal(odometry(1), odometry(1))
         self.assertFalse(np.allclose(odometry(1), odometry(2)))
+
+
+@pytest.mark.parametrize("model", [Bicycle, Unicycle, DiffSteer])
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_acceleration_limit_uses_the_actual_speed_after_saturation(
+    model: type[VehicleBase], direction: int
+) -> None:
+    vehicle = model(speed_max=1.0, accel_max=1.0, dt=0.1)
+    control = [10 * direction, 10 * direction if model is DiffSteer else 0]
+    # u_limited remembers the speed that was applied, deriv does not
+    for _ in range(30):
+        velocity = vehicle.u_limited(control)[0]
+    assert velocity == direction
+
+    braking = [vehicle.u_limited([0, 0])[0] for _ in range(5)]
+
+    nt.assert_allclose(braking, direction * np.array([0.9, 0.8, 0.7, 0.6, 0.5]))
+
+
+@pytest.mark.parametrize("model", [Bicycle, Unicycle, DiffSteer])
+def test_acceleration_limited_controls_brake_after_speed_saturation(
+    model: type[VehicleBase],
+) -> None:
+    vehicle = model(speed_max=1.0, accel_max=2.0, dt=0.1)
+    control = [10.0, -10.0] if model is DiffSteer else [10.0, 0.0]
+    for _ in range(20):
+        vehicle.u_limited(control)
+
+    expected = [0.8, -0.8] if model is DiffSteer else [0.8, 0.0]
+    nt.assert_allclose(vehicle.u_limited([0.0, 0.0]), expected)
 
 
 class TestUnicycleAndDiffSteer(unittest.TestCase):
@@ -152,15 +206,15 @@ class TestStateTransition(unittest.TestCase):
 
 class TestLandmarkMap(unittest.TestCase):
     def test_random_map_is_seeded(self) -> None:
-        a = LandmarkMap(10, workspace=10, seed=3, verbose=False)
-        b = LandmarkMap(10, workspace=10, seed=3, verbose=False)
-        c = LandmarkMap(10, workspace=10, seed=4, verbose=False)
+        a = LandmarkMap(10, workspace=10, seed=3)
+        b = LandmarkMap(10, workspace=10, seed=3)
+        c = LandmarkMap(10, workspace=10, seed=4)
         self.assertEqual(len(a), 10)
         nt.assert_array_equal(np.array(list(a)), np.array(list(b)))
         self.assertFalse(np.allclose(np.array(list(a)), np.array(list(c))))
 
     def test_landmarks_inside_workspace(self) -> None:
-        m = LandmarkMap(50, workspace=[-3, 5, 1, 4], verbose=False)
+        m = LandmarkMap(50, workspace=[-3, 5, 1, 4])
         xy = np.array(list(m))
         self.assertEqual(xy.shape, (50, 2))
         self.assertTrue(np.all((xy[:, 0] >= -3) & (xy[:, 0] <= 5)))
@@ -168,20 +222,20 @@ class TestLandmarkMap(unittest.TestCase):
 
     def test_explicit_map(self) -> None:
         coords = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
-        m = LandmarkMap(coords, workspace=10, verbose=False)
+        m = LandmarkMap(coords, workspace=10)
         self.assertEqual(len(m), 3)
         nt.assert_array_equal(m[1], [2, 5])
         nt.assert_array_equal(np.array(list(m)), coords.T)
 
     def test_bad_map(self) -> None:
         with self.assertRaises(ValueError):
-            LandmarkMap("twenty", verbose=False)
+            LandmarkMap("twenty")
 
 
 class TestRangeBearingSensor(unittest.TestCase):
     def setUp(self) -> None:
         self.robot = Bicycle(x0=[1, 2, 0.5])
-        self.map = LandmarkMap(5, workspace=10, seed=0, verbose=False)
+        self.map = LandmarkMap(5, workspace=10, seed=0)
 
     def test_h_matches_geometry(self) -> None:
         sensor = RangeBearingSensor(self.robot, self.map, covar=W)
@@ -224,7 +278,7 @@ class TestEKF(unittest.TestCase):
 
     @staticmethod
     def map() -> LandmarkMap:
-        return LandmarkMap(20, workspace=10, seed=0, verbose=False)
+        return LandmarkMap(20, workspace=10, seed=0)
 
     def sensor(self, robot: Bicycle, map: LandmarkMap) -> RangeBearingSensor:
         return RangeBearingSensor(
@@ -440,7 +494,7 @@ class TestParticleFilter(unittest.TestCase):
     def run_filter(self, nparticles: int = 500, T: float = 6, seed: int = 0):
         robot = Bicycle(covar=V, seed=seed)
         robot.control = RandomPath(workspace=10, seed=seed)
-        map = LandmarkMap(20, workspace=10, seed=0, verbose=False)
+        map = LandmarkMap(20, workspace=10, seed=0)
         sensor = RangeBearingSensor(robot, map, covar=W)
         pf = ParticleFilter(
             robot, sensor, self.R, self.L, nparticles=nparticles, seed=seed, animate=False

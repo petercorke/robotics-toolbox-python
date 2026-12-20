@@ -1,9 +1,16 @@
 # motion models
-from roboticstoolbox.mobile.Vehicle import VehicleBase, Bicycle, Unicycle, DiffSteer
+from roboticstoolbox.mobile.Vehicle import (
+    VehicleBase,
+    Bicycle,
+    Unicycle,
+    DiffSteer,
+    VehicleTrailer,
+    Trailer,
+)
 
 
 # planners
-from roboticstoolbox.mobile.PlannerBase import PlannerBase
+from roboticstoolbox.mobile.PlannerBase import PlannerBase, NoPathError
 from roboticstoolbox.mobile.DistanceTransformPlanner import DistanceTransformPlanner
 from roboticstoolbox.mobile.DstarPlanner import DstarPlanner
 from roboticstoolbox.mobile.PRMPlanner import PRMPlanner
@@ -42,6 +49,8 @@ __all__ = [
     "Bicycle",
     "Unicycle",
     "DiffSteer",
+    "VehicleTrailer",
+    "Trailer",
     "VehicleAnimationBase",
     "VehicleMarker",
     "VehiclePolygon",
@@ -58,6 +67,7 @@ __all__ = [
     "VehicleDriverBase",
     "RandomPath",
     "PurePursuit",
+    "goal_error",
     "LandmarkMap",
     "SensorBase",
     "RangeBearingSensor",
@@ -66,6 +76,7 @@ __all__ = [
     "BinaryOccupancyGrid",
     "OccupancyGrid",
     "PlannerBase",
+    "NoPathError",
     "RRTPlanner",
     "EKF",
     "ParticleFilter",

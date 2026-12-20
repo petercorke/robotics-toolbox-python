@@ -110,6 +110,31 @@ class TestLink(unittest.TestCase):
         nt.assert_array_almost_equal(l1.I, I1)
         nt.assert_array_almost_equal(l2.I, I2)
 
+    def test_I_from_lists(self):
+        # a 3x3 matrix, and a 9-vector, given as lists rather than arrays
+        I0 = np.array([[1, 0, 0], [0, 2, 0], [0, 0, 3]])
+
+        l0 = rtb.Link(I=[[1, 0, 0], [0, 2, 0], [0, 0, 3]])
+        l1 = rtb.Link(I=[1, 0, 0, 0, 2, 0, 0, 0, 3])
+
+        nt.assert_array_almost_equal(l0.I, I0)
+        nt.assert_array_almost_equal(l1.I, I0)
+
+        with self.assertRaises(ValueError):
+            rtb.Link(I=[[1, 2, 0], [0, 2, 0], [0, 0, 3]])  # not symmetric
+
+    @skip_no_collision_checking
+    def test_collision_checks_need_a_robot(self):
+        # a link that is not part of a robot cannot update its transform
+        link = rtb.Link()
+        shape = gm.Cuboid([1, 1, 1])
+
+        with self.assertRaises(ValueError):
+            link.iscollided(shape)
+
+        with self.assertRaises(ValueError):
+            link.closest_point(shape)
+
     def test_friction(self):
         l0 = rtb.Link(Tc=[2, -1], B=3, G=2)
 
@@ -118,6 +143,26 @@ class TestLink(unittest.TestCase):
 
         nt.assert_almost_equal(l0.friction(10), tau)
         nt.assert_almost_equal(l0.friction(-10), tau2)
+
+    def test_friction_sign_of_gear_ratio_and_flip(self):
+        # friction depends on G**2 and |G|, so the sign of G does not matter, and
+        # flip is a sign convention for q that friction does not see
+        qd_values = [-10.0, -0.5, 0.0, 0.5, 10.0]
+        pos = rtb.Link(Tc=[2, -1], B=3, G=2)
+        neg = rtb.Link(Tc=[2, -1], B=3, G=-2)
+        flipped = rtb.Link(rtb.ET.Rz(flip=True), Tc=[2, -1], B=3, G=2)
+        for qd in qd_values:
+            nt.assert_almost_equal(pos.friction(qd), neg.friction(qd))
+            nt.assert_almost_equal(pos.friction(qd), flipped.friction(qd))
+
+            # the model written out: viscous scaled by G**2, Coulomb by |G|,
+            # Tc[0] or Tc[1] chosen by the sign of the joint velocity
+            Tc = 2 if qd > 0 else (-1 if qd < 0 else 0)
+            nt.assert_almost_equal(neg.friction(qd), -(2**2 * 3 * qd + 2 * Tc))
+
+        # no Coulomb term if asked, and none at zero velocity
+        nt.assert_almost_equal(neg.friction(10.0, coulomb=False), -(2**2 * 3 * 10.0))
+        nt.assert_almost_equal(neg.friction(0.0), 0.0)
 
     def test_nofriction(self):
         l0 = rtb.Link(Tc=2, B=3)
@@ -334,7 +379,7 @@ qlim  =      -2.8 to      2.8""",  # noqa
 
         print(s)
 
-        ans = [" 0", " 0,  0,  0", " 0,  1,  2,  3,  4,  5", " 0", " 0", " 0,  0", " 0"]
+        ans = [" 0", " 0,  0,  0", " 0,  1,  2,  3,  4,  5", " 0", " 0", " 0,  0", " 1"]
 
         self.assertEqual(s, ans)
 

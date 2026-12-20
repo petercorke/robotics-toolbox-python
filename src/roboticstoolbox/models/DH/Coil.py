@@ -3,7 +3,10 @@
 @author: Peter Corke
 """
 
+from __future__ import annotations
+
 import numpy as np
+
 from roboticstoolbox import DHRobot, RevoluteDH
 
 
@@ -36,17 +39,18 @@ class Coil(DHRobot):
 
     - qz, zero joint angle configuration
 
-    :references:
-        - "A divide and conquer articulated-body algorithm for parallel O(log(n))
-          calculation of rigid body dynamics, Part 2",
-          Int. J. Robotics Research, 18(9), pp 876-892.
+    .. rubric:: References
 
-    :seealso: :func:`Hyper`, :func:`Ball`
+    - "A divide and conquer articulated-body algorithm for parallel O(log(n))
+      calculation of rigid body dynamics, Part 2",
+      Int. J. Robotics Research, 18(9), pp 876-892.
+
+    .. seealso:: :func:`Hyper`, :func:`Ball`
 
     .. codeauthor:: Peter Corke
-    """  # noqa
+    """
 
-    def __init__(self, N=10, symbolic=False):
+    def __init__(self, N: int = 10, symbolic: bool = False) -> None:
 
         if symbolic:
             import spatialmath.base.symbolic as sym

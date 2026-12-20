@@ -1,7 +1,10 @@
-#!/usr/bin/env python
 
+from __future__ import annotations
+
+#!/usr/bin/env python
 import numpy as np
-from spatialmath.base import trotz, transl
+from spatialmath.base import transl, trotz
+
 from roboticstoolbox import DHRobot, RevoluteMDH
 
 
@@ -23,14 +26,15 @@ class Panda(DHRobot):
         - SI units of metres are used.
         - The model includes a tool offset.
 
-    :references:
-        - https://frankaemika.github.io/docs/control_parameters.html
+    .. rubric:: References
+
+    - https://frankaemika.github.io/docs/control_parameters.html
 
     .. codeauthor:: Samuel Drew
     .. codeauthor:: Peter Corke
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
 
         # deg = np.pi/180
         mm = 1e-3

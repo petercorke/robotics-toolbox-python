@@ -1,17 +1,20 @@
-import numpy as np
 import math
 import warnings
 from collections import namedtuple
+from collections.abc import Callable
+from typing import Any, Literal, overload
+
 import matplotlib.pyplot as plt
-from numpy.typing import ArrayLike
+from roboticstoolbox.tools.plot import apply_block
+import numpy as np
 from spatialmath import SE3
 from spatialmath.base.argcheck import (
-    isvector,
-    getvector,
     # assertmatrix,
     getvector,
-    isscalar,
+    isvector,
 )
+
+from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 
 class Trajectory:
@@ -19,12 +22,29 @@ class Trajectory:
     A container class for trajectory data.
     """
 
-    def __init__(self, name, t, s, sd=None, sdd=None, istime=False):
+    #: blend duration, set by :func:`trapezoidal` only
+    tblend: float
+    #: arrival time at each via point, set by :func:`mstraj` only
+    arrive: NDArray
+    #: one named tuple per segment (slowest axis, segment time, clock), set by
+    #: :func:`mstraj` only
+    info: list[Any]
+    #: the via points, set by :func:`mstraj` only
+    via: Any
+
+    def __init__(
+        self,
+        name: str,
+        t: NDArray,
+        s: NDArray,
+        sd: NDArray | None = None,
+        sdd: NDArray | None = None,
+        istime: bool = False,
+    ) -> None:
         """
         Construct a new trajectory instance
 
         :param name: name of the function that created the trajectory
-        :type name: str
         :param t: independent variable, eg. time or step
         :type t: ndarray(m)
         :param s: position
@@ -34,9 +54,6 @@ class Trajectory:
         :param sdd: acceleration
         :type sdd: ndarray(m) or ndarray(m,n)
         :param istime: ``t`` is time, otherwise step number
-        :type istime: bool
-        :param tblend: blend duration (``trapezoidal`` only)
-        :type istime: float
 
         The object has attributes:
 
@@ -45,15 +62,19 @@ class Trajectory:
         - ``sd``  the velocity
         - ``sdd``  the acceleration
 
+        and, set by the function that created it, ``tblend`` for
+        :func:`trapezoidal` and ``arrive``, ``info`` and ``via`` for
+        :func:`mstraj`.
+
         If ``t`` is time, ie. ``istime`` is True, then the units of ``sd`` and
         ``sdd`` are :math:`s^{-1}` and :math:`s^{-2}` respectively, otherwise
         with respect to ``t``.
 
         .. note:: Data is stored with timesteps as rows and axes as columns.
 
-        :References:
+        .. rubric:: References
 
-            - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
         """
         self.name = name
         self.t = t
@@ -62,17 +83,17 @@ class Trajectory:
         self.sdd = sdd
         self.istime = istime
 
-    def __str__(self):
+    def __str__(self) -> str:
         s = (
             f"Trajectory created by {self.name}: {len(self)} time steps x"
             f" {self.naxes} axes"
         )
         return s
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return str(self)
 
-    def __len__(self):
+    def __len__(self) -> int:
         """
         Length of trajectory
 
@@ -82,7 +103,7 @@ class Trajectory:
         return self.s.shape[0]
 
     @property
-    def q(self):
+    def q(self) -> NDArray:
         """
         Position trajectory
 
@@ -95,29 +116,35 @@ class Trajectory:
         return self.s
 
     @property
-    def qd(self):
+    def qd(self) -> NDArray:
         """
         Velocity trajectory
 
         :return: trajectory velocity with one row per timestep, one column per axis
         :rtype: ndarray(n,m)
+        :raises ValueError: the trajectory has no velocity data
 
         .. note:: This is a synonym for ``.sd``, for compatibility with other
             applications.
         """
+        if self.sd is None:
+            raise ValueError("trajectory has no velocity data")
         return self.sd
 
     @property
-    def qdd(self):
+    def qdd(self) -> NDArray:
         """
         Acceleration trajectory
 
         :return: trajectory acceleration with one row per timestep, one column per axis
         :rtype: ndarray(n,m)
+        :raises ValueError: the trajectory has no acceleration data
 
         .. note:: This is a synonym for ``.sdd``, for compatibility with other
             applications.
         """
+        if self.sdd is None:
+            raise ValueError("trajectory has no acceleration data")
         return self.sdd
 
     # @property
@@ -134,7 +161,7 @@ class Trajectory:
     #     return self.x
 
     @property
-    def naxes(self):
+    def naxes(self) -> int:
         """
         Number of axes in the trajectory
 
@@ -149,15 +176,18 @@ class Trajectory:
     def plot(
         self,
         block: bool = False,
-        plotargs: dict[str, object] | None = None,
-        textargs: dict[str, object] | None = None,
+        plotargs: dict[str, Any] | None = None,
+        textargs: dict[str, Any] | None = None,
     ) -> None:
         """
         Plot trajectory
 
-        :param block: wait till plot is dismissed
-        :type block: bool
-
+        :param block: ``None`` leaves showing the figure to the environment (no
+            ``plt.show`` call), ``False`` shows it and returns at once, ``True`` shows
+            it and waits until it is closed; ignored by notebook backends,
+            defaults to False
+        :param plotargs: Matplotlib options for the plotted lines
+        :param textargs: Matplotlib options for the axis labels
 
         Plot the position, velocity and acceleration data.  The format of the
         plot depends on the function that created it.
@@ -166,13 +196,17 @@ class Trajectory:
         - ``trapezoidal`` color code the different motion phases
         - ``jtraj`` general m-axis trajectory, show legend
 
-        :seealso: :func:`~quintic`, :func:`~trapezoidal`
+        .. seealso:: :func:`~quintic`, :func:`~trapezoidal`
+
+        .. versionchanged:: 1.5.0
+            ``block=None`` does not call ``plt.show``, as documented. It used to call
+            ``plt.show(block=None)``, which waits in a script. The default, ``False``, is unchanged.
         """
 
-        plotopts = {"marker": "o", "markersize": 3}
+        plotopts: dict[str, Any] = {"marker": "o", "markersize": 3}
         if plotargs is not None:
             plotopts = {**plotopts, **plotargs}
-        textopts = {"fontsize": 12}
+        textopts: dict[str, Any] = {"fontsize": 12}
         if textargs is not None:
             textopts = {**textopts, **textargs}
 
@@ -197,26 +231,28 @@ class Trajectory:
             # coast phase
             k = (elapsed > self.tblend) & (elapsed <= (tf - self.tblend))
             ax.plot(self.t[k], self.s[k], color="green", **plotopts)
-            k = np.where(k)[0][0]
-            ax.plot(
-                self.t[k - 1 : k + 1],
-                self.s[k - 1 : k + 1],
-                color="green",
-                label="linear",
-                **plotopts,
-            )
+            if np.any(k):
+                k = np.where(k)[0][0]
+                ax.plot(
+                    self.t[k - 1 : k + 1],
+                    self.s[k - 1 : k + 1],
+                    color="green",
+                    label="linear",
+                    **plotopts,
+                )
 
             # decel phase
             k = elapsed > (tf - self.tblend)
             ax.plot(self.t[k], self.s[k], color="blue", **plotopts)
-            k = np.where(k)[0][0]
-            ax.plot(
-                self.t[k - 1 : k + 1],
-                self.s[k - 1 : k + 1],
-                color="blue",
-                label="deceleration",
-                **plotopts,
-            )
+            if np.any(k):
+                k = np.where(k)[0][0]
+                ax.plot(
+                    self.t[k - 1 : k + 1],
+                    self.s[k - 1 : k + 1],
+                    color="blue",
+                    label="deceleration",
+                    **plotopts,
+                )
 
             ax.grid(True)
         else:
@@ -258,18 +294,21 @@ class Trajectory:
                 ax.set_ylabel("$d^2q/dk^2$", **textopts)
                 ax.set_xlabel("k (step)")
 
-        plt.show(block=block)
+        apply_block(block)
 
-    def qplot(self, **kwargs):
-        """
+    def qplot(self, **kwargs: Any) -> None:
+        r"""
         Plot multi-axis trajectory
 
-        :param \*\*kwargs: optional arguments passed to ``qplot``
+        :param \*\*kwargs: optional arguments passed to ``xplot``
 
         Plots a multi-axis trajectory, held within the object, as position against time.
 
-        :seealso: :func:`qplot`
+        .. seealso:: ``xplot``
         """
+        # deferred, the plot module is imported after this one by the package
+        from roboticstoolbox.tools.plot import xplot
+
         xplot(self.t, self.q, **kwargs)
 
 
@@ -323,7 +362,6 @@ def quintic(
         >>> tg
         >>> len(tg)
         >>> tg.q
-        >>> tg.plot()
 
     .. plot::
 
@@ -336,97 +374,210 @@ def quintic(
         time scaling is based on the first and last element. The returned
         trajectory retains the supplied time vector.
 
-    :References:
+    .. versionchanged:: 1.5.0
+        Accurate for long and short durations, see :func:`quintic_func`.  A time
+        vector, or an integer, giving fewer than two samples raises
+        ``ValueError``; it previously returned the mean of ``q0`` and ``qf``.
 
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
 
 
-    :seealso: :func:`trapezoidal`, :func:`mtraj`.
+    .. seealso:: :func:`trapezoidal`, :func:`mtraj`.
     """
+    tv: NDArray
     if isinstance(t, int):
-        t = np.arange(0, t)
+        tv = np.arange(0, t)
         istime = False
     elif isvector(t):
-        t = getvector(t)
+        tv = getvector(t)
         istime = True
     else:
         raise TypeError("bad argument for time, must be int or vector")
-    tf = t[-1] - t[0]
+    if len(tv) < 2:
+        raise ValueError("a trajectory needs at least two time samples")
+    tf = tv[-1] - tv[0]
 
     polyfunc = quintic_func(q0, qf, tf, qd0, qdf)
 
     # evaluate the polynomials
-    traj = polyfunc(t - t[0])
+    traj = polyfunc(tv - tv[0])
     p = traj[0]
     pd = traj[1]
     pdd = traj[2]
 
-    return Trajectory("quintic", t, p, pd, pdd, istime)
+    return Trajectory("quintic", tv, p, pd, pdd, istime)
 
 
-def quintic_func(q0, qf, T, qd0=0, qdf=0):
+def quintic_func(
+    q0: float,
+    qf: float,
+    T: float,
+    qd0: float = 0,
+    qdf: float = 0,
+    method: Literal["lstsq", "hermite"] = "lstsq",
+) -> Callable[[ArrayLike], tuple[NDArray, NDArray, NDArray]]:
     r"""
     Quintic scalar polynomial as a function
 
     :param q0: initial value
-    :type q0: float
     :param qf: final value
-    :type qf: float
-    :param T: trajectory time
-    :type T: float
+    :param T: trajectory duration, a finite non-zero value
     :param qd0: initial velocity, defaults to 0
-    :type q0: float, optional
     :param qdf: final velocity, defaults to 0
-    :type q0: float, optional
-    :return: polynomial function :math:`f: t \mapsto (q(t), \dot{q}(t), \ddot{q}(t))`
-    :rtype: callable
+    :param method: how the polynomial is found, ``"lstsq"`` (default) solves the
+        linear system, ``"hermite"`` uses the closed-form Hermite basis
+    :returns: polynomial function :math:`f: t \mapsto (q(t), \dot{q}(t), \ddot{q}(t))`
+    :raises ValueError: ``T`` is zero or not finite, ``method`` is unknown, or an
+        endpoint value is not a scalar
 
     Returns a function which computes the specific quintic polynomial, and its
-    derivatives, as described by the parameters.
+    derivatives, as described by the parameters.  Velocity and acceleration are
+    with respect to the units of ``T``, and the acceleration is zero at both ends.
+
+    The polynomial :math:`q(t) = a_5 t^5 + a_4 t^4 + a_3 t^3 + a_2 t^2 + a_1 t + a_0`
+    is found from the position, velocity and acceleration at the start and end
+
+    .. math::
+
+        \begin{pmatrix}
+            0 & 0 & 0 & 0 & 0 & 1 \\
+            T^5 & T^4 & T^3 & T^2 & T & 1 \\
+            0 & 0 & 0 & 0 & 1 & 0 \\
+            5T^4 & 4T^3 & 3T^2 & 2T & 1 & 0 \\
+            0 & 0 & 0 & 2 & 0 & 0 \\
+            20T^3 & 12T^2 & 6T & 2 & 0 & 0
+        \end{pmatrix}
+        \begin{pmatrix} a_5 \\ a_4 \\ a_3 \\ a_2 \\ a_1 \\ a_0 \end{pmatrix}
+        =
+        \begin{pmatrix} q_0 \\ q_f \\ \dot{q}_0 \\ \dot{q}_f \\ 0 \\ 0 \end{pmatrix}
+
+    This matrix is badly scaled, since its entries range from 1 to :math:`T^5`.
+    Its condition number is about 10\ :sup:`3` for :math:`T=1` but 10\ :sup:`15`
+    for :math:`T=1000` and 10\ :sup:`16` for :math:`T=0.001`, at which point a
+    least-squares solver silently discards a boundary condition: the initial
+    position of ``quintic(1, 2, 1000)`` came out near zero rather than one.
+
+    For ``method="lstsq"`` the system is therefore solved in normalized time
+    :math:`\tau = t/T`, for which the matrix above is used with :math:`T=1`.  It
+    is the same for every trajectory, with a condition number of 762, and the
+    velocity boundary values are multiplied by :math:`T`.  The derivatives are
+    divided by :math:`T` and :math:`T^2` to return to the units of ``t``.
+
+    For ``method="hermite"`` the solution of the same system is written down
+    directly, as a sum of Hermite basis polynomials in :math:`\tau`.  It is
+    equivalent, and is useful as an independent check.
 
     Example:
 
     .. runblock:: pycon
 
         >>> from roboticstoolbox import quintic_func
-        >>> f = quintic_func(1, 2, 5)
+        >>> f = quintic_func(1, 2, 1000)
         >>> f(0)
-        >>> f(5)
-        >>> f(2.5)
+        >>> f(1000)
+        >>> f(500)
 
-    :seealso: :func:`quintic` :func:`trapezoidal_func`
+    .. note:: The Hermite form is due to Afloat16, who found the loss of
+        accuracy for long and short durations in PR #736.
+
+    .. versionchanged:: 1.5.0
+        The system is solved in normalized time.  Previously the result was
+        silently wrong for long and short durations, for example the initial
+        value of ``quintic_func(1, 2, 1000)`` was close to zero.  Added
+        ``method``.  A zero or non-finite ``T`` raises ``ValueError``, where it
+        previously gave a degenerate result.
+
+    .. seealso:: :func:`quintic` :func:`trapezoidal_func`
     """
+    if method not in ("lstsq", "hermite"):
+        raise ValueError(f"unknown method {method!r}, must be 'lstsq' or 'hermite'")
+    if not np.isfinite(T) or T == 0:
+        raise ValueError("trajectory duration must be finite and non-zero")
+    boundary = np.r_[q0, qf, qd0, qdf]
+    if boundary.shape != (4,):
+        raise ValueError("q0, qf, qd0 and qdf must be scalars")
 
-    # solve for the polynomial coefficients using least squares
+    if method == "hermite":
+        return _quintic_hermite_func(q0, qf, T, qd0, qdf)
+
+    # solve for the polynomial coefficients in normalized time, tau = t / T,
+    # where the matrix is that of the docstring with T = 1
     # fmt: off
-    X = [
-        [ 0.0,          0.0,         0.0,        0.0,     0.0,  1.0],
-        [ T**5,         T**4,        T**3,       T**2,    T,    1.0],
-        [ 0.0,          0.0,         0.0,        0.0,     1.0,  0.0],
-        [ 5.0 * T**4,   4.0 * T**3,  3.0 * T**2, 2.0 * T, 1.0,  0.0],
-        [ 0.0,          0.0,         0.0,        2.0,     0.0,  0.0],
-        [20.0 * T**3,  12.0 * T**2,  6.0 * T,    2.0,     0.0,  0.0],
-    ]
+    X = np.array([
+        [ 0.0,   0.0,   0.0,  0.0,  0.0,  1.0],
+        [ 1.0,   1.0,   1.0,  1.0,  1.0,  1.0],
+        [ 0.0,   0.0,   0.0,  0.0,  1.0,  0.0],
+        [ 5.0,   4.0,   3.0,  2.0,  1.0,  0.0],
+        [ 0.0,   0.0,   0.0,  2.0,  0.0,  0.0],
+        [20.0,  12.0,   6.0,  2.0,  0.0,  0.0],
+    ])
     # fmt: on
-    coeffs, resid, rank, s = np.linalg.lstsq(
-        X, np.r_[q0, qf, qd0, qdf, 0, 0], rcond=None
-    )
+    # velocities with respect to tau are T times those with respect to t
+    coeffs = np.linalg.solve(X, np.r_[q0, qf, qd0 * T, qdf * T, 0, 0])
 
     # coefficients of derivatives
     coeffs_d = coeffs[0:5] * np.arange(5, 0, -1)
     coeffs_dd = coeffs_d[0:4] * np.arange(4, 0, -1)
 
-    return lambda x: (
-        np.polyval(coeffs, x),
-        np.polyval(coeffs_d, x),
-        np.polyval(coeffs_dd, x),
-    )
+    def polynomial(x: ArrayLike) -> tuple[NDArray, NDArray, NDArray]:
+        tau = np.asarray(x) / T
+        return (
+            np.polyval(coeffs, tau),
+            np.polyval(coeffs_d, tau) / T,
+            np.polyval(coeffs_dd, tau) / T**2,
+        )
+
+    return polynomial
+
+
+def _quintic_hermite_func(
+    q0: float, qf: float, T: float, qd0: float, qdf: float
+) -> Callable[[ArrayLike], tuple[NDArray, NDArray, NDArray]]:
+    """
+    Quintic scalar polynomial using a Hermite basis
+
+    The polynomial is constructed and evaluated in normalized time to avoid
+    ill-conditioning for short or long durations.  The derivatives are factored
+    so that zero endpoint acceleration is not lost through polynomial
+    cancellation.  Contributed by Afloat16 in PR #736.
+    """
+    # velocities with respect to normalized time
+    v0 = qd0 * T
+    vf = qdf * T
+    delta = qf - q0
+
+    def polynomial(x: ArrayLike) -> tuple[NDArray, NDArray, NDArray]:
+        tau = np.asarray(x, dtype=float) / T
+        remaining = 1 - tau
+        blend = tau**3 * (10 + tau * (-15 + 6 * tau))
+        return (
+            q0 * (1 - blend)
+            + qf * blend
+            + v0 * tau * remaining**3 * (1 + 3 * tau)
+            - vf * tau**3 * remaining * (4 - 3 * tau),
+            (
+                30 * delta * tau**2 * remaining**2
+                + v0 * remaining**2 * (1 + 2 * tau - 15 * tau**2)
+                + vf * tau**2 * (1 + 2 * remaining - 15 * remaining**2)
+            )
+            / T,
+            12
+            * tau
+            * remaining
+            * (5 * delta * (1 - 2 * tau) - v0 * (3 - 5 * tau) - vf * (2 - 5 * tau))
+            / T
+            / T,
+        )
+
+    return polynomial
 
 
 # -------------------------------------------------------------------------- #
 
 
-def lspb(*args, **kwargs):
+def lspb(*args: Any, **kwargs: Any) -> Trajectory:
     """
     .. warning:: Deprecated, use ``trapezoidal`` instead.
     """
@@ -502,54 +653,166 @@ def trapezoidal(
           trajectory retains the supplied time vector.
         - ``tg`` has an extra attribute ``tblend`` which is the blend duration.
 
-    :References:
+    .. rubric:: References
 
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
 
-    :seealso: :func:`quintic`, :func:`trapezoidal_func` :func:`mtraj`.
+    .. seealso:: :func:`quintic`, :func:`trapezoidal_func` :func:`mtraj`.
     """
 
+    tv: NDArray
     if isinstance(t, int):
-        t = np.arange(0, t)
+        tv = np.arange(0, t)
         istime = False
     elif isvector(t):
-        t = getvector(t)
+        tv = getvector(t)
         istime = True
     else:
         raise TypeError("bad argument for time, must be int or vector")
 
-    tf = t[-1] - t[0]
+    tf = tv[-1] - tv[0]
 
     trapezoidalfunc = trapezoidal_func(q0, qf, tf, V)
 
     # evaluate the polynomials
-    traj = trapezoidalfunc(t - t[0])
-    p = traj[0]
-    pd = traj[1]
-    pdd = traj[2]
+    p, pd, pdd = trapezoidalfunc(tv - tv[0])
 
-    traj = Trajectory("trapezoidal", t, p, pd, pdd, istime)
+    traj = Trajectory("trapezoidal", tv, p, pd, pdd, istime)
     traj.tblend = trapezoidalfunc.tb
     return traj
 
 
-def trapezoidal_func(q0, qf, T, V=None):
+class TrapezoidalProfile:
+    r"""
+    Trapezoidal scalar profile
+
+    :param q0: initial value
+    :param qf: final value
+    :param T: duration
+    :param V: velocity of the linear segment, defaults to 1.5 times the average
+        velocity :math:`(q_f - q_0) / T`
+    :raises ValueError: ``V`` is too small or too big for a solution to exist
+
+    An object that is called with a time, or an array of times, and returns the
+    position, velocity and acceleration :math:`(q(t), \dot{q}(t), \ddot{q}(t))`
+    of a trapezoidal velocity profile: a parabolic blend, a linear segment, and
+    a parabolic blend.  A scalar time gives scalar values, an array of times
+    gives arrays of the same shape.
+
+    The object has attributes:
+
+    - ``tb``, the duration of each blend
+    - ``V``, the velocity of the linear segment, signed
+
+    Instances are created by :func:`trapezoidal_func`.
+    """
+
+    tb: float
+    V: float
+
+    def __init__(self, q0: float, qf: float, T: float, V: float | None = None) -> None:
+        if V is None:
+            # if velocity not specified, compute it
+            vel = (qf - q0) / T * 1.5
+        else:
+            vel = abs(V) * float(np.sign(qf - q0))
+            if abs(vel) < (abs(qf - q0) / T):
+                raise ValueError("V too small")
+            elif abs(vel) > (2 * abs(qf - q0) / T):
+                raise ValueError("V too big")
+
+        if vel == 0:
+            self.tb = np.inf
+            self._a = 0.0
+        else:
+            self.tb = (q0 - qf + vel * T) / vel
+            self._a = 0.0 if self.tb == 0 else vel / self.tb
+
+        self.V = vel
+        self._q0 = q0
+        self._qf = qf
+        self._T = T
+
+    @overload
+    def __call__(self, t: float) -> tuple[float, float, float]:
+        ...
+
+    @overload
+    def __call__(self, t: ArrayLike) -> tuple[NDArray, NDArray, NDArray]:
+        ...
+
+    def __call__(self, t: Any) -> Any:
+        """
+        Evaluate the profile
+
+        :param t: time, or array of times
+        :return: position, velocity and acceleration, each with the shape of ``t``
+        """
+        q0, qf, T, V, tb, a = self._q0, self._qf, self._T, self.V, self.tb, self._a
+
+        times = np.asarray(t, dtype=float)
+        p = np.empty(times.shape)
+        pd = np.empty(times.shape)
+        pdd = np.empty(times.shape)
+        for k, tk in enumerate(times.flat):
+            if tk < 0:
+                pk, pdk, pddk = q0, 0.0, 0.0
+            elif tb == 0 and tk <= T:
+                pk = q0 + V * tk
+                pdk = V
+                pddk = 0.0
+            elif tk <= tb:
+                # initial blend
+                pk = q0 + a / 2 * tk**2
+                pdk = a * tk
+                pddk = a
+            elif tk <= (T - tb):
+                # linear motion
+                pk = (qf + q0 - V * T) / 2 + V * tk
+                pdk = V
+                pddk = 0.0
+            elif tk <= T:
+                # final blend
+                pk = qf - a / 2 * T**2 + a * T * tk - a / 2 * tk**2
+                pdk = a * T - a * tk
+                pddk = -a
+            else:
+                pk, pdk, pddk = qf, 0.0, 0.0
+            p.flat[k] = pk
+            pd.flat[k] = pdk
+            pdd.flat[k] = pddk
+
+        if times.ndim == 0:
+            return p[()], pd[()], pdd[()]
+        return p, pd, pdd
+
+
+def trapezoidal_func(
+    q0: float, qf: float, T: float, V: float | None = None
+) -> TrapezoidalProfile:
     r"""
     Trapezoidal scalar profile as a function
 
     :param q0: initial value
-    :type q0: float
     :param qf: final value
-    :type qf: float
     :param T: maximum time
-    :type T: float
-    :param V: velocity of linear segment
-    :type V: float, optional
+    :param V: velocity of linear segment, defaults to 1.5 times the average
     :return: trapezoidal profile function :math:`f: t \mapsto (q(t), \dot{q}(t), \ddot{q}(t))`
-    :rtype: callable
+    :rtype: :class:`TrapezoidalProfile`
+    :raises ValueError: ``V`` is too small or too big for a solution to exist
 
     Returns a function which computes the specific trapezoidal profile, and its
-    derivatives, as described by the parameters.
+    derivatives, as described by the parameters.  The result is called with a
+    time, or an array of times, and has the attributes ``tb``, the blend
+    duration, and ``V``, the velocity of the linear segment.
+
+    A scalar time gives scalar values and an array of times gives arrays of the
+    same shape, as for :func:`quintic_func`.
+
+    .. versionchanged:: 1.5.0
+        A scalar time gives scalar values, it previously gave arrays with one
+        element.  The result is a :class:`TrapezoidalProfile` object, which is
+        called in the same way as the function it replaces.
 
     Example:
 
@@ -560,90 +823,29 @@ def trapezoidal_func(q0, qf, T, V=None):
         >>> f(0)
         >>> f(5)
         >>> f(2.5)
+        >>> f.tb
     """
-
-    if V is None:
-        # if velocity not specified, compute it
-        V = (qf - q0) / T * 1.5
-    else:
-        V = abs(V) * np.sign(qf - q0)
-        if abs(V) < (abs(qf - q0) / T):
-            raise ValueError("V too small")
-        elif abs(V) > (2 * abs(qf - q0) / T):
-            raise ValueError("V too big")
-
-    if V == 0:
-        tb = np.inf
-        a = 0
-    else:
-        tb = (q0 - qf + V * T) / V
-        a = V / tb
-
-    def trapezoidalfunc(t):
-
-        p = []
-        pd = []
-        pdd = []
-
-        if isscalar(t):
-            t = [t]
-        for tk in t:
-            if tk < 0:
-                pk = q0
-                pdk = 0
-                pddk = 0
-            elif tk <= tb:
-                # initial blend
-                pk = q0 + a / 2 * tk**2
-                pdk = a * tk
-                pddk = a
-            elif tk <= (T - tb):
-                # linear motion
-                pk = (qf + q0 - V * T) / 2 + V * tk
-                pdk = V
-                pddk = 0
-            elif tk <= T:
-                # final blend
-                pk = qf - a / 2 * T**2 + a * T * tk - a / 2 * tk**2
-                pdk = a * T - a * tk
-                pddk = -a
-            else:
-                pk = qf
-                pdk = 0
-                pddk = 0
-            p.append(pk)
-            pd.append(pdk)
-            pdd.append(pddk)
-        return (np.array(p), np.array(pd), np.array(pdd))
-
-    # return the function, but add some computed parameters as attributes
-    # as a way of returning extra values without a tuple return
-    func = trapezoidalfunc
-    func.tb = tb
-    func.V = V
-
-    return func
+    return TrapezoidalProfile(q0, qf, T, V)
 
 
 # -------------------------------------------------------------------------- #
 
 
-def mtraj(tfunc, q0, qf, t):
+def mtraj(
+    tfunc: Callable[..., Trajectory], q0: ArrayLike, qf: ArrayLike, t: int | ArrayLike
+) -> Trajectory:
     """
     Multi-axis trajectory
 
     :param tfunc: a 1D trajectory function, eg. :func:`quintic` or :func:`trapezoidal`
-    :type tfunc: callable
     :param q0: initial configuration
-    :type q0: ndarray(m)
+    :type q0: array_like(m)
     :param qf: final configuration
-    :type qf: ndarray(m)
+    :type qf: array_like(m)
     :param t: time vector or number of steps
-    :type t: array_like or int
     :raises TypeError: ``tfunc`` is not callable
     :raises ValueError: length of ``q0`` and ``qf`` are different
     :return: trajectory
-    :rtype: :class:`Trajectory` instance
 
     - ``tg = mtraj(func, q0, qf, n)`` is a multi-axis trajectory varying
       from configuration ``q0`` (M) to ``qf`` (M) according to the scalar trajectory
@@ -665,24 +867,25 @@ def mtraj(tfunc, q0, qf, t):
     .. note:: The time vector, if given, is assumed to be monotonically increasing, and
         time scaling is based on the first and last element.
 
-    :References:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+    .. rubric:: References
 
-    :seealso: :func:`quintic`, :func:`trapezoidal`
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+
+    .. seealso:: :func:`quintic`, :func:`trapezoidal`
     """
 
     if not callable(tfunc):
         raise TypeError("first argument must be a function reference")
 
-    q0 = getvector(q0)
-    qf = getvector(qf)
-    if len(q0) != len(qf):
+    q0_ = getvector(q0)
+    qf_ = getvector(qf)
+    if len(q0_) != len(qf_):
         raise ValueError("must be same number of elements in q0 and qf")
 
     traj = []
-    for i in range(len(q0)):
+    for i in range(len(q0_)):
         # for each axis
-        traj.append(tfunc(q0[i], qf[i], t))
+        traj.append(tfunc(q0_[i], qf_[i], t))
 
     x = traj[0].t
     y = np.array([tg.s for tg in traj]).T
@@ -697,7 +900,13 @@ def mtraj(tfunc, q0, qf, t):
 # -------------------------------------------------------------------------- #
 
 
-def jtraj(q0, qf, t, qd0=None, qd1=None):
+def jtraj(
+    q0: ArrayLike,
+    qf: ArrayLike,
+    t: int | ArrayLike,
+    qd0: ArrayLike | None = None,
+    qd1: ArrayLike | None = None,
+) -> Trajectory:
     """
     Compute a joint-space trajectory
 
@@ -706,13 +915,12 @@ def jtraj(q0, qf, t, qd0=None, qd1=None):
     :param qf: final joint coordinate
     :type qf: array_like(n)
     :param t: time vector or number of steps
-    :type t: array_like or int
     :param qd0: initial velocity, defaults to zero
     :type qd0: array_like(n), optional
     :param qd1: final velocity, defaults to zero
     :type qd1: array_like(n), optional
+    :raises ValueError: ``q0``, ``qf``, ``qd0`` and ``qd1`` are not the same size
     :return: trajectory
-    :rtype: :class:`Trajectory` instance
 
     - ``tg = jtraj(q0, qf, N)`` is a joint space trajectory where the joint
       coordinates vary from ``q0`` (M) to ``qf`` (M).  A quintic (5th order)
@@ -726,13 +934,20 @@ def jtraj(q0, qf, t, qd0=None, qd1=None):
     acceleration data.
 
     .. note:: The time vector, if given, scales the velocity and acceleration outputs
-        assuming that the time vector starts at zero and increases linearly.
+        assuming that it is uniformly spaced; the motion starts at ``t[0]`` and
+        ends at ``t[-1]``.
 
-    :References:
+    .. versionchanged:: 1.6.0
+        A time vector that does not start at zero gives a motion from ``q0`` at
+        ``t[0]`` to ``qf`` at ``t[-1]``, as :func:`quintic` does; it previously
+        assumed that the time vector starts at zero. A time vector with fewer than
+        two samples raises ``ValueError``.
 
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+    .. rubric:: References
 
-    :seealso: :func:`ctraj`, :func:`qplot`, :func:`~SerialLink.jtraj`
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+
+    .. seealso:: :func:`ctraj`, ``xplot``, :func:`~roboticstoolbox.tools.trajectory.jtraj`
     """
     # print(f"  --- jtraj: {q0} --> {q1} in {tv}")
     if isinstance(t, int):
@@ -740,35 +955,38 @@ def jtraj(q0, qf, t, qd0=None, qd1=None):
         ts = np.linspace(0, 1, t)  # normalized time from 0 -> 1
         tv = ts * t
     else:
-        tv = t.flatten()
-        tscal = max(t)
-        ts = t.flatten() / tscal
+        tv = np.asarray(t, dtype=float).flatten()
+        if len(tv) < 2:
+            raise ValueError("a trajectory needs at least two time samples")
+        # normalize the elapsed time, as quintic does, so q0 is at tv[0]
+        tscal = float(tv[-1] - tv[0])
+        ts = (tv - tv[0]) / tscal
 
-    q0 = getvector(q0)
-    qf = getvector(qf)
+    q0_ = getvector(q0)
+    qf_ = getvector(qf)
 
-    if not len(q0) == len(qf):
+    if not len(q0_) == len(qf_):
         raise ValueError("q0 and q1 must be same size")
 
     if qd0 is None:
-        qd0 = np.zeros(q0.shape)
+        qd0_ = np.zeros(q0_.shape)
     else:
-        qd0 = getvector(qd0)
-        if not len(qd0) == len(q0):
+        qd0_ = getvector(qd0)
+        if not len(qd0_) == len(q0_):
             raise ValueError("qd0 has wrong size")
     if qd1 is None:
-        qd1 = np.zeros(q0.shape)
+        qd1_ = np.zeros(q0_.shape)
     else:
-        qd1 = getvector(qd1)
-        if not len(qd1) == len(q0):
+        qd1_ = getvector(qd1)
+        if not len(qd1_) == len(q0_):
             raise ValueError("qd1 has wrong size")
 
     # compute the polynomial coefficients
-    A = 6 * (qf - q0) - 3 * (qd1 + qd0) * tscal
-    B = -15 * (qf - q0) + (8 * qd0 + 7 * qd1) * tscal
-    C = 10 * (qf - q0) - (6 * qd0 + 4 * qd1) * tscal
-    E = qd0 * tscal  # as the t vector has been normalized
-    F = q0
+    A = 6 * (qf_ - q0_) - 3 * (qd1_ + qd0_) * tscal
+    B = -15 * (qf_ - q0_) + (8 * qd0_ + 7 * qd1_) * tscal
+    C = 10 * (qf_ - q0_) - (6 * qd0_ + 4 * qd1_) * tscal
+    E = qd0_ * tscal  # as the t vector has been normalized
+    F = q0_
 
     # n = len(q0)
 
@@ -836,29 +1054,41 @@ def ctraj(
         - Orientation interpolation is performed using unit-quaternion
           interpolation.
 
-    :References:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+    .. versionchanged:: 1.6.0
+        A time vector is normalized over its full range, so a non-zero time
+        origin is supported. A time vector with fewer than two samples or a
+        zero or non-finite duration raises ``ValueError``.
 
-    :seealso: :func:`~roboticstoolbox.trajectory.trapezoidal`,
-        :func:`~spatialmath.unitquaternion.interp`
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+
+    .. seealso:: ``trapezoidal``,
+        ``interp``
     """
 
     if isinstance(t, int):
-        s = trapezoidal(0, 1, t).s
-    elif isvector(t):
-        t = getvector(t)
-        t = t / np.max(t)
+        sv = trapezoidal(0, 1, t).s
+    elif t is not None and isvector(t):
+        tv = getvector(t)
+        if len(tv) < 2:
+            raise ValueError("a trajectory needs at least two time samples")
+        tmin = np.min(tv)
+        duration = np.max(tv) - tmin
+        if not np.isfinite(duration) or duration == 0:
+            raise ValueError("time vector must span a finite, non-zero duration")
+        tv = (tv - tmin) / duration
         # Preserve sampling of the zero-origin profile, including unordered samples.
-        s = trapezoidal_func(0, 1, np.max(t))(t)[0]
-    elif isvector(s):
-        s = getvector(s)
+        sv = trapezoidal_func(0, 1, float(np.max(tv)))(tv)[0]
+    elif s is not None and isvector(s):
+        sv = getvector(s)
     else:
         raise TypeError("bad argument for time, must be int or vector")
 
-    return T0.interp(T1, s)
+    return T0.interp(T1, sv)
 
 
-def cmstraj():
+def cmstraj() -> None:
     # Cartesian version of mstraj, via points are SE3
     # perhaps refactor mstraj to allow interpolation of any type
     pass
@@ -877,6 +1107,7 @@ def mstraj(
     qd0: ArrayLike | None = None,
     qdf: ArrayLike | None = None,
     verbose: bool = False,
+    segtime: Callable[[NDArray], float] | None = None,
 ) -> Trajectory:
     """
     Multi-segment multi-axis trajectory
@@ -889,9 +1120,9 @@ def mstraj(
     :type tacc: float
     :param qdmax: maximum speed, defaults to None
     :type qdmax: array_like(n) or float, optional
-    :param tsegment: maximum time of each motion segment (seconds), defaults
-        to None
-    :type tsegment: array_like, optional
+    :param tsegment: time of each motion segment (seconds), a scalar if all
+        segments take the same time, defaults to None
+    :type tsegment: float or array_like(m), optional
     :param q0: initial coordinates, defaults to first row of viapoints
     :type q0: array_like(n), optional
     :param qd0: initial velocity, defaults to zero
@@ -900,6 +1131,9 @@ def mstraj(
     :type qdf: array_like(n), optional
     :param verbose: print debug information, defaults to False
     :type verbose: bool, optional
+    :param segtime: function that gives the time of a segment from the
+        displacement ``dq`` of its axes, defaults to None
+    :type segtime: callable, optional
     :return: trajectory
     :rtype: :class:`Trajectory` instance
 
@@ -915,7 +1149,7 @@ def mstraj(
     - All joints arrive at each via point at the same time, ie. the motion is
       coordinated across axes
 
-    The time of the segments can be specified in two different ways:
+    The time of the segments can be specified in three different ways:
 
     #. In terms of segment time where ``tsegment`` is an array of segment times
        which is the number of via points minus one::
@@ -927,6 +1161,14 @@ def mstraj(
        per axis::
 
             traj = mstraj(viapoints, dt, tacc, qdmax=SPEED)
+
+    #. Computed by a function from the distance to move, ``segtime`` is called
+       with the displacement of each axis over the segment, an N-vector, and
+       returns the time for the segment in seconds::
+
+            traj = mstraj(viapoints, dt, tacc, segtime=lambda dq: np.linalg.norm(dq) / 2)
+
+    Exactly one of ``qdmax``, ``tsegment`` and ``segtime`` must be given.
 
     The returned :class:`Trajectory` has attributes:
 
@@ -940,7 +1182,10 @@ def mstraj(
         - ``via`` the passed set of via points (excluding the initial row if
           ``q0`` is omitted)
 
-    Trajectory arrays have one row per time step and one column per axis.
+    Trajectory arrays have one row per time step and one column per axis.  The
+    first row is the initial coordinates, at time ``t=0``, and the path is first
+    order continuous: position and, if ``tacc`` is greater than zero, velocity
+    have no jumps.
 
     .. note::
 
@@ -960,74 +1205,93 @@ def mstraj(
           the sampled acceleration is zero within each linear segment.
         - The returned trajectory also has ``arrive``, ``info`` and ``via``.
 
-    :References:
-        - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+    .. versionchanged:: 1.6.0
+        The first row of the trajectory is now the initial coordinates, at
+        ``t=0``.  It was the first sample after them, one time step in, so a
+        trajectory is one row longer than it was, and ``t`` is the time of each
+        row.  ``segtime`` is new, and ``tsegment`` can be a scalar.
 
-    :seealso: :func:`trapezoidal`, :func:`ctraj`, :func:`mtraj`
+    .. rubric:: References
+
+    - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
+
+    .. seealso:: :func:`trapezoidal`, :func:`ctraj`, :func:`mtraj`
     """
 
+    # q0 is overwritten below by the last point of the linear motion, as it
+    # always was, so keep it as a variable of its own
+    q0v: NDArray
     if q0 is None:
-        q0 = viapoints[0, :]
+        q0v = viapoints[0, :]
         viapoints = viapoints[1:, :]
     else:
-        q0 = getvector(q0)
-        if not viapoints.shape[1] == len(q0):
+        q0v = getvector(q0)
+        if not viapoints.shape[1] == len(q0v):
             raise ValueError("WP and Q0 must have same number of columns")
 
-    ns, nj = viapoints.shape
-    Tacc = tacc
+    ns, nj = viapoints.shape  # number of segments, number of axes
 
-    if qdmax is not None and tsegment is not None:
-        raise ValueError("cannot specify both qdmax and tsegment")
+    # exactly one way of finding the time of a segment
+    if sum(x is not None for x in (qdmax, tsegment, segtime)) != 1:
+        raise ValueError("exactly one of qdmax, tsegment or segtime must be given")
 
-    if qdmax is None:
-        if tsegment is None:
-            raise ValueError("tsegment must be given if qdmax is not")
+    tseg_given: NDArray | None = None
+    if tsegment is not None:
+        if isinstance(tsegment, (int, float)):
+            # a scalar is the time of every segment
+            tseg_given = np.tile(float(tsegment), (ns,))
+        else:
+            tseg_given = getvector(tsegment)
+            if not len(tseg_given) == ns:
+                raise ValueError("Length of TSEG does not match number of viapoints")
 
-        if not len(tsegment) == ns:
-            raise ValueError("Length of TSEG does not match number of viapoints")
-
-    if tsegment is None:
-        # This is unreachable, left just in case
-        if qdmax is None:  # pragma nocover
-            raise ValueError("qdmax must be given if tsegment is not")
-
+    qdmax_v: NDArray | None = None
+    if qdmax is not None:
         if isinstance(qdmax, (int, float)):
             # if qdmax is a scalar assume all axes have the same speed
-            qdmax = np.tile(qdmax, (nj,))
+            qdmax_v = np.tile(qdmax, (nj,))
         else:
-            qdmax = getvector(qdmax)
+            qdmax_v = getvector(qdmax)
 
-            if not len(qdmax) == nj:
+            if not len(qdmax_v) == nj:
                 raise ValueError("Length of QDMAX does not match number of axes")
 
-    if isinstance(Tacc, (int, float)):
-        Tacc = np.tile(Tacc, (ns,))
+    Tacc: NDArray
+    if isinstance(tacc, (int, float)):
+        Tacc = np.tile(tacc, (ns,))
     else:
+        Tacc = getvector(tacc)
         if not len(Tacc) == ns:
             raise ValueError("Tacc is wrong size")
+    qd0v: NDArray
     if qd0 is None:
-        qd0 = np.zeros((nj,))
+        qd0v = np.zeros((nj,))
     else:
-        if not len(qd0) == len(q0):
+        qd0v = getvector(qd0)
+        if not len(qd0v) == len(q0v):
             raise ValueError("qd0 is wrong size")
+    qdfv: NDArray
     if qdf is None:
-        qdf = np.zeros((nj,))
+        qdfv = np.zeros((nj,))
     else:
-        if not len(qdf) == len(q0):
+        qdfv = getvector(qdf)
+        if not len(qdfv) == len(q0v):
             raise ValueError("qdf is wrong size")
 
     # set the initial conditions
-    q_prev = q0
-    qd_prev = qd0
+    q_prev = q0v
+    qd_prev = qd0v
 
-    clock = 0  # keep track of time
+    clock: float = 0  # keep track of time
     arrive = np.zeros((ns,))  # record planned time of arrival at via points
-    q_parts = []
-    qd_parts = []
-    qdd_parts = []
+    # the trajectory starts at the initial coordinates at t=0; every blend and
+    # linear step that follows is a later sample, so a blend drops its first row,
+    # which is the last row of what came before it
+    q_parts = [q0v[np.newaxis, :]]
+    qd_parts = [qd0v[np.newaxis, :]]
+    qdd_parts = [np.zeros((1, nj))]
     infolist = []
-    info = namedtuple("mstraj_info", "slowest segtime clock")
+    mstraj_info = namedtuple("mstraj_info", "slowest segtime clock")
 
     def mrange(start, stop, step):
         """
@@ -1047,14 +1311,12 @@ def mstraj(
 
         # set the blend time, just half an interval for the first segment
 
-        tacc = Tacc[seg]
-
-        tacc = math.ceil(tacc / dt) * dt
-        tacc2 = math.ceil(tacc / 2 / dt) * dt
+        tacc_seg = math.ceil(Tacc[seg] / dt) * dt
+        tacc2 = math.ceil(tacc_seg / 2 / dt) * dt
         if seg == 0:
             taccx = tacc2
         else:
-            taccx = tacc
+            taccx = tacc_seg
 
         # estimate travel time
         #    could better estimate distance travelled during the blend
@@ -1069,32 +1331,40 @@ def mstraj(
         #   dq = q_next - q_prev - qb
         #   tl = abs(dq) ./ qdmax;
 
-        if qdmax is not None:
+        slowest: int | float | None
+        tseg: float
+        if qdmax_v is not None:
             # qdmax is specified, compute slowest axis
 
             # qb = taccx * qdmax / 2       # distance moved during blend
             tb = taccx
 
             # convert to time
-            tl = abs(dq) / qdmax
+            tl = abs(dq) / qdmax_v
             # tl = abs(dq - qb) / qdmax
             tl = np.ceil(tl / dt) * dt
 
             # find the total time and slowest axis
             tt = tb + tl
-            slowest = np.argmax(tt)
+            slowest = int(np.argmax(tt))
             tseg = tt[slowest]
 
             # best if there is some linear motion component
-            if tseg <= 2 * tacc:
-                tseg = 2 * tacc
+            if tseg <= 2 * tacc_seg:
+                tseg = 2 * tacc_seg
 
-        elif tsegment is not None:
+        elif tseg_given is not None:
             # segment time specified, use that
-            tseg = tsegment[seg]
+            tseg = tseg_given[seg]
             slowest = math.nan
 
-        infolist.append(info(slowest, tseg, clock))
+        else:
+            # the user's function gives the segment time from the distance to move
+            assert segtime is not None  # nosec B101: narrows the type for mypy
+            tseg = float(segtime(dq))
+            slowest = math.nan
+
+        infolist.append(mstraj_info(slowest, tseg, clock))
 
         # log the planned arrival time
         arrive[seg] = clock + tseg
@@ -1104,7 +1374,7 @@ def mstraj(
         if verbose:  # pragma nocover
             print(
                 f"seg {seg}, distance {dq}, "
-                "slowest axis {slowest}, time required {tseg}"
+                f"slowest axis {slowest}, time required {tseg}"
             )
 
         # create the trajectories for this segment
@@ -1115,7 +1385,7 @@ def mstraj(
         # add the blend polynomial
         if taccx > 0:
             blend = jtraj(
-                q0, q_prev + tacc2 * qd, mrange(0, taccx, dt), qd0=qd_prev, qd1=qd
+                q0v, q_prev + tacc2 * qd, mrange(0, taccx, dt), qd0=qd_prev, qd1=qd
             )
             if verbose:  # pragma nocover
                 print(blend.q)
@@ -1128,10 +1398,10 @@ def mstraj(
         # add the linear part, from tacc/2+dt to tseg-tacc/2
         for t in mrange(tacc2 + dt, tseg - tacc2, dt):
             s = t / tseg
-            q0 = (1 - s) * q_prev + s * q_next  # linear step
+            q0v = (1 - s) * q_prev + s * q_next  # linear step
             if verbose:  # pragma nocover
-                print(t, s, q0)
-            q_parts.append(q0[np.newaxis, :])
+                print(t, s, q0v)
+            q_parts.append(q0v[np.newaxis, :])
             qd_parts.append(qd[np.newaxis, :])
             qdd_parts.append(np.zeros((1, nj)))
             clock += dt
@@ -1141,12 +1411,12 @@ def mstraj(
 
     # add the final blend
     if tacc2 > 0:
-        blend = jtraj(q0, q_next, mrange(0, tacc2, dt), qd0=qd_prev, qd1=qdf)
+        blend = jtraj(q0v, q_next, mrange(0, tacc2, dt), qd0=qd_prev, qd1=qdfv)
         q_parts.append(blend.q[1:, :])
         qd_parts.append(blend.qd[1:, :])
         qdd_parts.append(blend.qdd[1:, :])
 
-    infolist.append(info(None, tseg, clock))
+    infolist.append(mstraj_info(None, tseg, clock))
 
     q = np.vstack(q_parts)
     qd = np.vstack(qd_parts)
@@ -1156,6 +1426,276 @@ def mstraj(
     traj.info = infolist
     traj.via = viapoints
 
+    return traj
+
+
+class PoseTrajectory(Trajectory):
+    """
+    A trajectory of poses and their velocities, as made by :func:`cstraj`
+
+    The object has attributes:
+
+    - ``t`` the time of each pose in seconds, shape=(K,)
+    - ``T`` the poses, an :class:`~spatialmath.pose3d.SE3` instance of length K
+    - ``sd`` the spatial velocity :math:`(v, \\omega)` at each pose, shape=(K,6),
+      see :func:`cstraj`
+    - ``arrive``, ``info`` and ``via`` as for :func:`mstraj`
+
+    .. versionadded:: 1.6.0
+    """
+
+    T: SE3
+
+    def __init__(self, name: str, t: NDArray, T: SE3, sd: NDArray) -> None:
+        super().__init__(name, t, T, sd=sd, istime=True)
+        self.T = T
+
+    def __len__(self) -> int:
+        return len(self.T)
+
+    def __str__(self) -> str:
+        return f"Trajectory created by {self.name}: {len(self)} time steps of SE3"
+
+    @property
+    def q(self) -> NDArray:
+        """The poses as an array of 4x4 matrices, shape=(K,4,4)"""
+        return self.T.A
+
+
+def cstraj(
+    viapoints: SE3,
+    dt: float,
+    tacc: float | ArrayLike,
+    vmax: float | None = None,
+    wmax: float | None = None,
+    tsegment: float | ArrayLike | None = None,
+    segtime: Callable[[NDArray, float], float] | None = None,
+    qd0: ArrayLike | None = None,
+    qdf: ArrayLike | None = None,
+    verbose: bool = False,
+) -> PoseTrajectory:
+    r"""
+    Multi-segment Cartesian trajectory through a set of poses
+
+    :param viapoints: the poses to move through, the first is where the motion starts
+    :type viapoints: SE3 with m+1 poses
+    :param dt: time step
+    :type dt: float (seconds)
+    :param tacc: acceleration time (seconds)
+    :type tacc: float or array_like(m)
+    :param vmax: maximum translational speed, defaults to None
+    :type vmax: float, optional
+    :param wmax: maximum rotational speed (rad/s), defaults to None
+    :type wmax: float, optional
+    :param tsegment: time of each motion segment (seconds), a scalar if all segments
+        take the same time, defaults to None
+    :type tsegment: float or array_like(m), optional
+    :param segtime: function that gives the time of a segment from its translation
+        ``dp``, a 3-vector, and its rotation angle in radians, defaults to None
+    :type segtime: callable, optional
+    :param qd0: initial spatial velocity :math:`(v, \omega)`, defaults to zero
+    :type qd0: array_like(6), optional
+    :param qdf: final spatial velocity :math:`(v, \omega)`, defaults to zero
+    :type qdf: array_like(6), optional
+    :param verbose: print debug information, defaults to False
+    :type verbose: bool, optional
+    :return: trajectory
+    :rtype: :class:`PoseTrajectory` instance
+
+    Computes a trajectory for a rigid body moving smoothly through a set of poses.  It
+    is to :func:`mstraj` as :func:`ctraj` is to :func:`jtraj`: the motion comprises m
+    segments, each of linear translation and a constant rotation about a fixed axis
+    (a spherical linear interpolation), and blends connect the segments.  The blend
+    times and the way that segment times are found are as for :func:`mstraj`, so the
+    translation and rotation arrive together.
+
+    The time of the segments can be specified in three different ways:
+
+    #. By speed limits, both ``vmax`` and ``wmax``: the time of a segment is the greater
+       of the distance divided by ``vmax`` and the rotation angle divided by ``wmax``.
+    #. In terms of segment time, ``tsegment``, which is a scalar or one time for each
+       segment.
+    #. Computed by a function, ``segtime(dp, angle)``, that returns the time of a
+       segment from its translation ``dp`` and the rotation angle.
+
+    The returned :class:`PoseTrajectory` has the poses ``T`` and the spatial velocity
+    ``sd`` of each, one row per time step.  The first row is the first pose, at
+    ``t=0``, and the last row is the last pose.  The spatial velocity is the 6-vector
+    :math:`(v, \omega)` where :math:`v` is the velocity of the origin of the pose, and
+    :math:`\omega` is its angular velocity, both in the world frame.  This is the same
+    as the end-effector velocity of :meth:`~roboticstoolbox.robot.Robot.jacob0`.  It
+    is not a :class:`~spatialmath.twist.Twist3`, whose linear part is the velocity
+    of the point of the body that is at the world origin.
+
+    Translation and rotation are both first order continuous: position and
+    orientation have no jumps, and neither have the velocity and the angular
+    velocity, if ``tacc`` is greater than zero.
+
+    .. rubric:: How a blend is made
+
+    A blend moves from the state at its start to the state at its end, and each is an
+    orientation and an angular velocity.  There is no single axis that does this, in
+    general, since the angular velocity at each end is along the axis of a different
+    segment.  The blend is a quintic polynomial in the rotation vector :math:`\phi` of
+    the turn from the orientation at the start of the blend, :math:`R(t) = \exp(\phi(t))
+    R_0`.  The end conditions are met exactly: :math:`\dot\phi` at the start is
+    :math:`\omega`, and at the end is :math:`J(\phi)^{-1} \omega` where :math:`J` is
+    the Jacobian that maps the rate of the rotation vector to angular velocity.
+
+    .. note::
+
+        - As for :func:`mstraj`, if ``tacc`` is greater than zero the path smoothly
+          accelerates between segments, so a via pose is not actually reached.
+        - A rotation of exactly :math:`\pi` between two poses does not have a unique
+          axis, and it is not known which way it will go.
+        - The path has no acceleration data.
+
+    .. versionadded:: 1.6.0
+
+    .. seealso:: :func:`mstraj`, :func:`ctraj`
+    """
+    import spatialmath.base as smb
+
+    # a pose is (R, p), so every segment is a rotation and a translation
+    poses = list(viapoints)
+    if len(poses) < 2:
+        raise ValueError("viapoints must have at least two poses")
+    P = np.array([T.t for T in poses])
+    R = [T.R for T in poses]
+    ns = len(poses) - 1  # number of segments
+    nsamples_name = "cstraj"
+
+    # the way of finding the time of a segment, exactly one of three
+    by_speed = vmax is not None or wmax is not None
+    if by_speed and (vmax is None or wmax is None):
+        raise ValueError("vmax and wmax must both be given")
+    if sum([by_speed, tsegment is not None, segtime is not None]) != 1:
+        raise ValueError(
+            "exactly one of vmax with wmax, tsegment or segtime must be given"
+        )
+
+    tseg_given: NDArray | None = None
+    if tsegment is not None:
+        if isinstance(tsegment, (int, float)):
+            tseg_given = np.tile(float(tsegment), (ns,))
+        else:
+            tseg_given = getvector(tsegment)
+            if not len(tseg_given) == ns:
+                raise ValueError("Length of TSEG does not match number of segments")
+
+    Tacc: NDArray
+    if isinstance(tacc, (int, float)):
+        Tacc = np.tile(tacc, (ns,))
+    else:
+        Tacc = getvector(tacc)
+        if not len(Tacc) == ns:
+            raise ValueError("Tacc is wrong size")
+
+    qd0v = np.zeros(6) if qd0 is None else getvector(qd0, 6)
+    qdfv = np.zeros(6) if qdf is None else getvector(qdf, 6)
+
+    def mrange(start: float, stop: float, step: float) -> NDArray:
+        """Like MATLAB start:step:stop, which includes the final value"""
+        return np.arange(round(start / step), round(stop / step) + 1) * step
+
+    def blend_times(seg: int) -> tuple[float, float]:
+        """The blend time at the start of a segment, and half of the blend time"""
+        tacc_seg = math.ceil(Tacc[seg] / dt) * dt
+        tacc2 = math.ceil(tacc_seg / 2 / dt) * dt
+        return (tacc2 if seg == 0 else tacc_seg), tacc2
+
+    # the rotation of each segment as a rotation vector, in the frame of its start
+    phi = [smb.trlog(R[k].T @ R[k + 1], twist=True) for k in range(ns)]
+    angle = [float(np.linalg.norm(p)) for p in phi]
+
+    # the time of each segment
+    tsegs = np.zeros(ns)
+    for k in range(ns):
+        dp = P[k + 1] - P[k]
+        if tseg_given is not None:
+            tsegs[k] = tseg_given[k]
+        elif segtime is not None:
+            tsegs[k] = float(segtime(dp, angle[k]))
+        else:
+            assert vmax is not None and wmax is not None  # nosec B101
+            taccx, _ = blend_times(k)
+            tl = max(np.linalg.norm(dp) / vmax, angle[k] / wmax)
+            tl = math.ceil(tl / dt) * dt
+            tsegs[k] = max(taccx + tl, 2 * math.ceil(Tacc[k] / dt) * dt)
+
+    # translation is a multi-segment trajectory of the origin
+    pos = mstraj(
+        P[1:],
+        dt,
+        tacc,
+        tsegment=tsegs,
+        q0=P[0],
+        qd0=qd0v[:3],
+        qdf=qdfv[:3],
+        verbose=verbose,
+    )
+
+    def exp(v: NDArray) -> NDArray:
+        return smb.trexp(v)
+
+    def jac(v: NDArray) -> NDArray:
+        """Maps the rate of a rotation vector to angular velocity, in the world frame"""
+        return smb.exp2jac(v) if np.linalg.norm(v) > 1e-12 else np.eye(3)
+
+    def blend(
+        Ra: NDArray, wa: NDArray, Rb: NDArray, wb: NDArray, duration: float
+    ) -> tuple[list[NDArray], list[NDArray]]:
+        """Orientation and angular velocity of a blend from state a to state b,
+        without the first sample, which is the end of what came before"""
+        times = mrange(0, duration, dt)
+        Phi = smb.trlog(Rb @ Ra.T, twist=True)  # turn from a to b, in the world frame
+        phid_b = np.linalg.solve(jac(Phi), wb)
+        poly = jtraj(np.zeros(3), Phi, times, qd0=wa, qd1=phid_b)
+        Rs = [exp(f) @ Ra for f in poly.q[1:]]
+        ws = [jac(f) @ fd for f, fd in zip(poly.q[1:], poly.qd[1:])]
+        return Rs, ws
+
+    Rs_out: list[NDArray] = [R[0]]
+    ws_out: list[NDArray] = [qd0v[3:]]
+    R_cur, w_cur = R[0], qd0v[3:]
+
+    for k in range(ns):
+        taccx, tacc2 = blend_times(k)
+        tseg = tsegs[k]
+        # the segment is a turn of phi[k] about an axis fixed in the world, from R[k]
+        w_line = R[k] @ phi[k] / tseg
+
+        if taccx > 0:
+            R_end = R[k] @ exp(phi[k] * tacc2 / tseg)  # on the line, tacc/2 after R[k]
+            Rb, wb = blend(R_cur, w_cur, R_end, w_line, taccx)
+            Rs_out += Rb
+            ws_out += wb
+            R_cur = Rs_out[-1]
+
+        for t in mrange(tacc2 + dt, tseg - tacc2, dt):
+            R_cur = R[k] @ exp(phi[k] * t / tseg)
+            Rs_out.append(R_cur)
+            ws_out.append(w_line)
+        w_cur = w_line
+
+    # the final blend ends exactly at the last pose
+    _, tacc2 = blend_times(ns - 1)
+    if tacc2 > 0:
+        Rb, wb = blend(R_cur, w_cur, R[-1], qdfv[3:], tacc2)
+        Rs_out += Rb
+        ws_out += wb
+
+    if not len(Rs_out) == len(pos.t):  # pragma nocover
+        raise RuntimeError(
+            f"{nsamples_name}: orientation has {len(Rs_out)} samples and "
+            f"translation {len(pos.t)}"
+        )
+
+    T = SE3([SE3.Rt(Rk, pk, check=False) for Rk, pk in zip(Rs_out, pos.q)], check=False)
+    traj = PoseTrajectory("cstraj", pos.t, T, np.hstack([pos.qd, np.array(ws_out)]))
+    traj.arrive = pos.arrive
+    traj.info = pos.info
+    traj.via = viapoints
     return traj
 
 
@@ -1171,8 +1711,9 @@ if __name__ == "__main__":
     # t = trapezoidal(0, 1, np.linspace(0, 1, 50))
     # t.plot(block=True)
 
-    from roboticstoolbox import *
     from spatialmath import SO2
+
+    from roboticstoolbox import *
 
     # puma = models.DH.Puma560()
 

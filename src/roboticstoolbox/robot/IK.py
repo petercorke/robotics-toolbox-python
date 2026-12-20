@@ -4,13 +4,20 @@
 @author Jesse Haviland
 """
 
-import numpy as np
+from __future__ import annotations
+
 from abc import ABC, abstractmethod
-from typing import Tuple, cast
-import roboticstoolbox as rtb
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
+
+import numpy as np
 from spatialmath import SE3
+
+import roboticstoolbox as rtb
 from roboticstoolbox.tools.types import ArrayLike, NDArray
+
+if TYPE_CHECKING:  # pragma: nocover
+    from roboticstoolbox.ets.ETS import ETS
 
 
 try:
@@ -19,6 +26,73 @@ try:
     _qp = True
 except ImportError:  # pragma nocover
     _qp = False
+
+
+def check_q0(q0: ArrayLike | None, n: int, slimit: int | None = None) -> NDArray | None:
+    """
+    Check the initial joint coordinates given to a numerical IK solver
+
+    :param q0: initial joint coordinates, or None
+    :param n: the number of joints
+    :param slimit: if given, ``q0`` may also be a matrix (m, n), one row per search,
+        with at most ``slimit`` rows
+    :raises ValueError: if ``q0`` does not have the length ``n`` expected of it
+    :returns: ``q0`` as an array, or None
+
+    A wrong length used to be accepted without comment by the solvers that are
+    written in C++, which then ignored ``q0`` and started from a random vector,
+    and to give an unhelpful NumPy error from the ones written in Python.
+    """
+    if q0 is None:
+        return None
+
+    q0a = np.asarray(q0, dtype=float)
+
+    if q0a.ndim == 1:
+        if q0a.shape[0] != n:
+            raise ValueError(
+                f"q0 has length {q0a.shape[0]}, expected {n}, the number of joints"
+            )
+    elif q0a.ndim == 2 and slimit is not None:
+        if q0a.shape[1] != n:
+            raise ValueError(
+                f"q0 has {q0a.shape[1]} columns, expected {n}, the number of joints"
+            )
+        if q0a.shape[0] > slimit:
+            raise ValueError(f"q0 has {q0a.shape[0]} rows, but slimit is {slimit}")
+    else:
+        shape = (
+            "a vector (n,) or a matrix (m, n)"
+            if slimit is not None
+            else "a vector (n,)"
+        )
+        raise ValueError(f"q0 must be {shape}, not an array with shape {q0a.shape}")
+
+    return q0a
+
+
+def check_mask(mask: ArrayLike | None) -> NDArray | None:
+    """
+    Check the Cartesian weighting mask given to a numerical IK solver
+
+    :param mask: weights of the six Cartesian degrees of freedom, or None
+    :raises ValueError: if ``mask`` is not a vector of 6 elements
+    :returns: ``mask`` as an array, or None
+
+    The solvers written in C++ read six elements from the mask, so a shorter one
+    was read past its end.
+    """
+    if mask is None:
+        return None
+
+    maska = np.asarray(mask, dtype=float)
+
+    if maska.shape != (6,):
+        raise ValueError(
+            f"mask must be a vector of 6 elements, not shape {maska.shape}"
+        )
+
+    return maska
 
 
 @dataclass
@@ -50,15 +124,15 @@ class IKSolution:
     .. versionchanged:: 1.4.2
         Added ``__getitem__`` (positional indexing matching ``__iter__``'s
         order) and a ``__repr__`` matching ``__str__``, so ``ik_LM``/``ik_NR``/
-        ``ik_GN`` (which now also return ``IKSolution``, see :meth:`ETS.ik_LM`)
+        ``ik_GN`` (which now also return ``IKSolution``, see :meth:`~roboticstoolbox.ETS.ik_LM`)
         remain compatible with code that indexed the old bare tuple return
 
-    .. versionchanged:: 1.4.5
+    .. versionchanged:: 1.5.0
         An ``IKSolution`` is now a sequence of the rows of ``q``, one per pose:
         ``len(sol)`` is the number of poses (1 for a single pose), and
         ``for q in sol`` and ``sol[i]`` give the joint vector of each pose.  This
         replaces iterating over the fields, so ``q, success, ... = sol`` and
-        ``sol[1]`` no longer work, use the attributes or :meth:`astuple`.  An
+        ``sol[1]`` no longer work, use the attributes or ``astuple``.  An
         ``IKSolution`` is true if ``success`` is true.  Printing a trajectory
         shows the number of poses and abbreviates a long ``q``, and the
         residual of a failed solution is no longer rounded to zero.
@@ -82,7 +156,7 @@ class IKSolution:
     values for the whole solution, not for each pose.
     """
 
-    q: np.ndarray
+    q: NDArray
     success: bool
     iterations: int = 0
     searches: int = 0
@@ -104,7 +178,7 @@ class IKSolution:
         """
         return 0 if self.q is None else self._rows().shape[0]
 
-    def __iter__(self):
+    def __iter__(self) -> Any:
         """
         Iterate over the joint coordinates of each pose
 
@@ -112,7 +186,7 @@ class IKSolution:
         """
         return iter(self._rows())
 
-    def __getitem__(self, i):
+    def __getitem__(self, i: Any) -> Any:
         """
         Joint coordinates of one or more poses
 
@@ -136,7 +210,7 @@ class IKSolution:
 
         :returns: ``(q, success, iterations, searches, residual, reason)``
 
-        This is what iterating over an ``IKSolution`` gave before 1.4.5.
+        This is what iterating over an ``IKSolution`` gave before 1.5.0.
         """
         return (
             self.q,
@@ -147,7 +221,7 @@ class IKSolution:
             self.reason,
         )
 
-    def __repr__(self):
+    def __repr__(self) -> str:
         return str(self)
 
     def _q_str(self) -> str | None:
@@ -155,10 +229,14 @@ class IKSolution:
         if self.q is None:
             return None
 
-        fmt = {"float": lambda x: "{:.4g}".format(0 if abs(x) < 1e-6 else x)}
+        fmt = {"float": lambda x: f"{0 if abs(x) < 1e-6 else x:.4g}"}
 
-        def text(a):
-            return np.array2string(a, separator=", ", formatter=fmt)
+        def text(a: NDArray) -> str:
+            return np.array2string(
+                a,
+                separator=", ",
+                formatter=fmt,  # type: ignore[arg-type]
+            )
 
         if self.q.ndim == 1 or len(self) <= 6:
             return text(self.q)
@@ -168,7 +246,7 @@ class IKSolution:
         lines = [text(r) for r in rows[:3]] + ["..."] + [text(r) for r in rows[-2:]]
         return "[" + ",\n ".join(lines) + "]"
 
-    def __str__(self):
+    def __str__(self) -> str:
         analytic = self.iterations == 0 and self.searches == 0
 
         # everything after q
@@ -203,7 +281,7 @@ class IKSolver(ABC):
     An abstract super class for numerical inverse kinematics (IK)
 
     This class provides basic functionality to perform numerical IK. Superclasses
-    can inherit this class and implement the `solve` method and redefine any other
+    can inherit this class and implement the ``solve`` method and redefine any other
     methods necessary.
 
     :param name: The name of the IK algorithm
@@ -213,17 +291,19 @@ class IKSolver(ABC):
     :param tol: Maximum allowed residual error E, where
         :math:`E = \tfrac{1}{2} \vec{e}^\top \mat{W}_e \vec{e}` is a *quadratic* form
         in the 6-vector angle-axis pose error :math:`\vec{e}` (see :meth:`error`).
-        Because `E` is quadratic, `tol` does not bound the linear-scale position/
+        Because ``E`` is quadratic, ``tol`` does not bound the linear-scale position/
         orientation error directly — with the default unit weighting, components of
         :math:`\vec{e}` are only guaranteed to be within roughly
         :math:`\sqrt{2 \cdot \text{tol}}` (e.g. `tol=1e-6` guarantees pose error on
-        the order of 1e-3, not 1e-6). Pick `tol` accordingly if you need a specific
+        the order of 1e-3, not 1e-6). Pick ``tol`` accordingly if you need a specific
         linear-scale accuracy
     :param mask: A 6 vector which assigns weights to Cartesian degrees-of-freedom
         error priority
     :param joint_limits: Reject solutions with joint limit violations
     :param seed: A seed for the private RNG used to generate random joint coordinate
         vectors
+    :param verbose: If True, print the progress of each search: the error and joint
+        coordinates at each iteration, and why a converged solution was rejected
 
     .. seealso::
 
@@ -249,9 +329,11 @@ class IKSolver(ABC):
         mask: ArrayLike | None = None,
         joint_limits: bool = True,
         seed: int | None = None,
-    ):
+        verbose: bool = False,
+    ) -> None:
         # Solver parameters
         self.name = name
+        self.verbose = verbose
         self.slimit = slimit
         self.ilimit = ilimit
         self.tol = tol
@@ -259,16 +341,18 @@ class IKSolver(ABC):
         # Random number generator
         self._private_random = np.random.default_rng(seed=seed)
 
+        mask = check_mask(mask)
+
         if mask is None:
             mask = np.ones(6)
 
-        self.We = np.diag(mask)  # type: ignore
+        self.We = np.diag(mask)
         self.joint_limits = joint_limits
 
     def solve(
         self,
-        ets: "rtb.ETS",
-        Tep: SE3 | np.ndarray,
+        ets: ETS,
+        Tep: SE3 | ArrayLike,
         q0: ArrayLike | None = None,
     ) -> IKSolution:
         """
@@ -285,11 +369,11 @@ class IKSolver(ABC):
         :rtype: IKSolution
 
         This method will attempt to solve the IK problem and obtain joint coordinates
-        which result the the end-effector pose `Tep`.
+        which result the the end-effector pose ``Tep``.
 
-        If `Tep` is an :class:`SE3` containing more than one pose, or an array with
+        If ``Tep`` is an :class:`SE3` containing more than one pose, or an array with
         shape (N, 4, 4), it is treated as a trajectory of N poses.  Each pose is
-        solved independently, using the same initial coordinates `q0` (and the same
+        solved independently, using the same initial coordinates ``q0`` (and the same
         random restarts) for every pose, so consecutive solutions are not guaranteed
         to lie on the same IK branch.  The returned :class:`IKSolution` has:
 
@@ -299,41 +383,47 @@ class IKSolver(ABC):
         - ``residual`` the *maximum* residual over all poses, the worst case
         - ``reason`` the reason given by the last pose that failed, if any
 
-        .. versionchanged:: 1.4.5
+        .. versionchanged:: 1.5.0
             For a trajectory, ``residual`` is now the maximum over the poses,
             previously it was the minimum, which hid poses that were solved badly.
+
+        .. versionchanged:: 1.6.0
+            ``q0`` and the returned ``q`` are in the joint order that
+            :meth:`ETS.eval` reads.  When the joint numbers are a permutation of
+            ``0..n-1`` that is joint-number order; the solution used to be in order
+            along the chain, so it did not reproduce the pose.  A sub-chain whose joint
+            numbers are not ``0..n-1`` is unchanged and uses order along the chain.
         """
         # Get the largest jindex in the ETS. If this is greater than ETS.n
         # then we need to pad the q vector with zeros
         max_jindex: int = 0
 
         for j in ets.joints():
-            if j.jindex > max_jindex:  # type: ignore
-                max_jindex = j.jindex  # type: ignore
+            if j.jindex is not None and j.jindex > max_jindex:
+                max_jindex = j.jindex
 
         q0_method = np.zeros((self.slimit, max_jindex + 1))
 
         if q0 is None:
             q0_method[:, ets.jindices] = self._random_q(ets, self.slimit)
 
-        elif not isinstance(q0, np.ndarray):
-            q0 = np.array(q0)
+        q0a = check_q0(q0, ets.n, self.slimit)
 
-        if q0 is not None and q0.ndim == 1:
+        if q0a is not None and q0a.ndim == 1:
             q0_method[:, ets.jindices] = self._random_q(ets, self.slimit)
 
-            q0_method[0, ets.jindices] = q0
+            q0_method[0, self._user_order(ets)] = q0a
 
-        if q0 is not None and q0.ndim == 2:
+        if q0a is not None and q0a.ndim == 2:
             q0_method[:, ets.jindices] = self._random_q(ets, self.slimit)
 
-            q0_method[: q0.shape[0], ets.jindices] = q0
+            q0_method[: q0a.shape[0], self._user_order(ets)] = q0a
 
         q0 = q0_method
 
         traj = False
 
-        methTep: np.ndarray
+        methTep: NDArray
 
         if isinstance(Tep, SE3):
             if len(Tep) > 1:
@@ -344,13 +434,13 @@ class IKSolver(ABC):
                     methTep[i] = T.A
             else:
                 methTep = cast(NDArray, Tep.A)
-        elif Tep.ndim == 3:
+        elif np.ndim(Tep) == 3:
             traj = True
-            methTep = Tep
-        elif Tep.shape != (4, 4):
+            methTep = np.asarray(Tep)
+        elif np.shape(Tep) != (4, 4):
             raise ValueError("Tep must be an SE3, a 4x4 array or an (N, 4, 4) array")
         else:
-            methTep = Tep
+            methTep = np.asarray(Tep)
 
         if traj:
             q = np.empty((methTep.shape[0], ets.n))
@@ -361,6 +451,8 @@ class IKSolver(ABC):
             reason = ""
 
             for i, T in enumerate(methTep):
+                if self.verbose:
+                    print(f"Pose {i + 1} of {len(methTep)}")
                 sol = self._solve(ets, T, q0)
                 q[i] = sol.q
                 if not sol.success:
@@ -386,7 +478,23 @@ class IKSolver(ABC):
 
         return sol
 
-    def _solve(self, ets: "rtb.ETS", Tep: np.ndarray, q0: np.ndarray) -> IKSolution:
+    @staticmethod
+    def _user_order(ets: ETS) -> NDArray:
+        """
+        Where the joint values that the user gives and receives sit in the solver's vector
+
+        The solver keeps one value per joint number, but updates and limits them in
+        order along the chain.  The user's ``q0`` and the returned ``q`` are in the
+        order that :meth:`ETS.eval` reads a length-n vector: joint-number order if the
+        joint numbers are a permutation of ``0..n-1``, else (a sub-chain such as
+        ``7..13``) order along the chain.
+        """
+        jindices = np.asarray(ets.jindices)
+        if np.array_equal(np.sort(jindices), np.arange(ets.n)):
+            return np.arange(ets.n)
+        return jindices
+
+    def _solve(self, ets: ETS, Tep: NDArray, q0: NDArray) -> IKSolution:
         # Iteration count
         i = 0
         total_i = 0
@@ -394,6 +502,7 @@ class IKSolver(ABC):
         # Error flags
         found_with_limits = False
         linalg_error = 0
+        diverged = 0
 
         # Initialise variables
         E = np.inf
@@ -401,6 +510,8 @@ class IKSolver(ABC):
 
         for search in range(self.slimit):
             q = q0[search].copy()
+            if self.verbose:
+                print(f"Search {search + 1}")
             i = 0
 
             # Check the initial configuration before attempting an update.
@@ -409,6 +520,9 @@ class IKSolver(ABC):
             _, E = self.error(ets.eval(q), Tep)
 
             while True:
+                if self.verbose:
+                    self._log("Iteration", E, f"q={self._fmt_q(q[ets.jindices])}", i)
+
                 # Check convergence for the current q before another update.
                 if E < self.tol:
                     self._normalise_q(ets, q)
@@ -417,12 +531,21 @@ class IKSolver(ABC):
                     jl_valid = self._check_jl(ets, q[ets.jindices])
 
                     if not jl_valid and self.joint_limits:
+                        if self.verbose:
+                            self._log(
+                                "Converged",
+                                E,
+                                "rejected: "
+                                + self._limit_violations(ets, q[ets.jindices]),
+                            )
                         # Abandon search and try again
                         found_with_limits = True
                         break
                     else:
+                        if self.verbose:
+                            self._log("Converged", E, "accepted")
                         return IKSolution(
-                            q=q[ets.jindices],
+                            q=q[self._user_order(ets)],
                             success=True,
                             iterations=total_i + i,
                             searches=search + 1,
@@ -431,6 +554,8 @@ class IKSolver(ABC):
                         )
 
                 if i >= self.ilimit:
+                    if self.verbose:
+                        self._log("Abandoned", E, "iteration limit reached")
                     break
 
                 i += 1
@@ -442,6 +567,24 @@ class IKSolver(ABC):
                 except np.linalg.LinAlgError:
                     # Abandon search and try again
                     linalg_error += 1
+                    if self.verbose:
+                        self._log("Abandoned", E, "numpy.linalg.LinAlgError")
+                    break
+
+                except ValueError:
+                    # step() updates q in place, so q shows what went wrong. If
+                    # it is no longer finite the search has diverged, and the
+                    # pure-Python fkine raises where the compiled one returns
+                    # NaN. Anything else is a genuine error.
+                    if np.all(np.isfinite(q[ets.jindices])):
+                        raise
+                    E = np.inf
+
+                if not np.isfinite(E):
+                    # Abandon search and try again, there is no way back from NaN
+                    diverged += 1
+                    if self.verbose:
+                        self._log("Abandoned", E, "search diverged")
                     break
 
             total_i += i
@@ -452,11 +595,14 @@ class IKSolver(ABC):
         if linalg_error:
             reason += f", {linalg_error} numpy.LinAlgError encountered"
 
+        if diverged:
+            reason += f", {diverged} searches diverged"
+
         if found_with_limits:
             reason += ", solution found but violates joint limits"
 
         return IKSolution(
-            q=q[ets.jindices],
+            q=q[self._user_order(ets)],
             success=False,
             iterations=total_i,
             searches=self.slimit,
@@ -464,7 +610,7 @@ class IKSolver(ABC):
             reason=reason,
         )
 
-    def error(self, Te: np.ndarray, Tep: np.ndarray) -> Tuple[np.ndarray, float]:
+    def error(self, Te: NDArray, Tep: NDArray) -> tuple[NDArray, float]:
         r"""
         Calculates the error between Te and Tep
 
@@ -490,16 +636,14 @@ class IKSolver(ABC):
         return e, E
 
     @abstractmethod
-    def step(
-        self, ets: "rtb.ETS", Tep: np.ndarray, q: np.ndarray
-    ) -> Tuple[float, np.ndarray]:
+    def step(self, ets: ETS, Tep: NDArray, q: NDArray) -> tuple[float, NDArray]:
         """
         Abstract step method
 
         :param ets: The ETS representing the manipulators kinematics
         :param Tep: The desired end-effector pose
         :param q: The current joint coordinate vector
-        :raises numpy.LinAlgError: If a step is impossible due to a linear algebra error
+        :raises numpy.linalg.LinAlgError: If a step is impossible due to a linear algebra error
         :returns: Tuple of ``(E, q)`` where ``E`` is the new error value and ``q`` is
             the new joint coordinate vector
         :rtype: tuple[float, numpy.ndarray]
@@ -509,7 +653,7 @@ class IKSolver(ABC):
         """
         pass  # pragma: nocover
 
-    def _random_q(self, ets: "rtb.ETS", i: int = 1) -> np.ndarray:
+    def _random_q(self, ets: ETS, i: int = 1) -> NDArray:
         """
         Generate a random valid joint configuration using a private RNG
 
@@ -550,7 +694,7 @@ class IKSolver(ABC):
 
         return q
 
-    def _normalise_q(self, ets: "rtb.ETS", q: np.ndarray) -> None:
+    def _normalise_q(self, ets: ETS, q: NDArray) -> None:
         """
         Choose equivalent revolute coordinates without changing prismatic joints.
 
@@ -562,11 +706,11 @@ class IKSolver(ABC):
         ETS and applies :func:`normalise_q`.
         """
         joints = ets.joints()
-        jindex = [joint.jindex for joint in joints]
+        jindex = cast(list[int], [joint.jindex for joint in joints])
         revolute = np.array([joint.isrotation for joint in joints])
         q[jindex] = normalise_q(q[jindex], ets.qlim, revolute)
 
-    def _check_jl(self, ets: "rtb.ETS", q: np.ndarray) -> bool:
+    def _check_jl(self, ets: ETS, q: NDArray) -> bool:
         """
         Checks if the joints are within their respective limits
 
@@ -575,9 +719,54 @@ class IKSolver(ABC):
         :returns: True if joints within feasible limits otherwise False
         :rtype: bool
 
-        A thin wrapper around :func:`within_limits`.
+        A thin wrapper around ``within_limits``.
         """
         return within_limits(q[: ets.n], ets.qlim)
+
+    @staticmethod
+    def _fmt_q(q: NDArray) -> str:
+        """Joint coordinates formatted for verbose output, fixed width fields"""
+        return np.array2string(
+            np.asarray(q),
+            separator=" ",
+            formatter={"float_kind": lambda x: f"{x:9.4f}"},
+        )
+
+    @staticmethod
+    def _log(label: str, E: float, text: str, n: int | None = None) -> None:
+        """
+        Print one line of verbose output
+
+        :param label: what happened, for example ``Iteration``
+        :param E: the error at this point
+        :param text: the rest of the line
+        :param n: the iteration number, or None
+
+        The columns line up from one line to the next: the label and number are
+        in fixed width fields, and so is the error.
+        """
+        number = "" if n is None else str(n)
+        print(f"  {label:<10}{number:>4}  E={E:9.3e}  {text}")
+
+    def _limit_violations(self, ets: ETS, q: NDArray) -> str:
+        """
+        Describe the joints that are outside their limits, for verbose output
+
+        :param ets: the ETS
+        :param q: joint coordinates, shape (n,), after normalisation
+        :returns: for example ``q[2]=-3.177 outside [-2.356, 2.356]``, one entry for
+            each joint outside its limits, separated by ``;``
+
+        The revolute coordinates have already been shifted by whole turns towards
+        their limits, so a violation here is a violation of every equivalent angle.
+        """
+        lower, upper = ets.qlim
+        bad = [
+            f"q[{j}]={q[j]:.4g} outside [{lower[j]:.4g}, {upper[j]:.4g}]"
+            for j in range(ets.n)
+            if not lower[j] <= q[j] <= upper[j]
+        ]
+        return "; ".join(bad) if bad else "joint limits violated"
 
 
 def normalise_q(q: ArrayLike, qlim: ArrayLike, revolute: ArrayLike) -> NDArray:
@@ -594,7 +783,7 @@ def normalise_q(q: ArrayLike, qlim: ArrayLike, revolute: ArrayLike) -> NDArray:
     joints outside the principal interval :math:`[-\\pi, \\pi)`. Otherwise the
     principal angle is preferred, shifted by whole turns towards the limits if
     necessary. If no equivalent angle lies within the limits the coordinate is
-    left as the nearest candidate, and a subsequent :func:`within_limits` check
+    left as the nearest candidate, and a subsequent ``within_limits`` check
     will reject it.
 
     This is the joint coordinate convention used by the numerical IK solvers.
@@ -643,7 +832,8 @@ def within_limits(q: ArrayLike, qlim: ArrayLike) -> bool:
     qlim = np.asarray(qlim, dtype=float)
     return not bool(np.any((q < qlim[0]) | (q > qlim[1])))
 
-def _null_Σ(ets: "rtb.ETS", q: NDArray, ps: float, pi: NDArray | float):
+
+def _null_Σ(ets: ETS, q: NDArray, ps: float, pi: ArrayLike | float) -> Any:
     """
     Formulates a relationship between joint limits and the joint velocity.
     When this is projected into the null-space of the differential kinematics
@@ -679,17 +869,17 @@ def _null_Σ(ets: "rtb.ETS", q: NDArray, ps: float, pi: NDArray | float):
 
 
 def _calc_qnull(
-    ets: "rtb.ETS",
-    q: np.ndarray,
-    J: np.ndarray,
+    ets: ETS,
+    q: NDArray,
+    J: NDArray,
     λΣ: float,
     λm: float,
     ps: float,
-    pi: np.ndarray | float,
-):
+    pi: ArrayLike | float,
+) -> Any:
     """
     Calculates the desired null-space motion according to the gains λΣ and λm.
-    This is a helper method that is used within the `step` method of an IK solver
+    This is a helper method that is used within the ``step`` method of an IK solver
 
     :return: qnull - the desired null-space motion
     """
@@ -720,11 +910,11 @@ class IK_NR(IKSolver):
     Newton-Raphson Numerical Inverse Kinematics Solver
 
     A class which provides functionality to perform numerical inverse kinematics (IK)
-    using the Newton-Raphson method. See `step` method for mathematical description.
+    using the Newton-Raphson method. See ``step`` method for mathematical description.
 
     .. note::
 
-        When using this class with redundant robots (>6 DoF), `pinv` must be set to `True`
+        When using this class with redundant robots (>6 DoF), ``pinv`` must be set to `True`
 
     :param name: The name of the IK algorithm
     :param ilimit: How many iterations are allowed within a search before a new search
@@ -733,18 +923,20 @@ class IK_NR(IKSolver):
     :param tol: Maximum allowed residual error E, where
         :math:`E = \tfrac{1}{2} \vec{e}^\top \mat{W}_e \vec{e}` is a *quadratic* form
         in the 6-vector angle-axis pose error :math:`\vec{e}` (see :meth:`error`).
-        Because `E` is quadratic, `tol` does not bound the linear-scale position/
+        Because ``E`` is quadratic, ``tol`` does not bound the linear-scale position/
         orientation error directly — with the default unit weighting, components of
         :math:`\vec{e}` are only guaranteed to be within roughly
         :math:`\sqrt{2 \cdot \text{tol}}` (e.g. `tol=1e-6` guarantees pose error on
-        the order of 1e-3, not 1e-6). Pick `tol` accordingly if you need a specific
+        the order of 1e-3, not 1e-6). Pick ``tol`` accordingly if you need a specific
         linear-scale accuracy
     :param mask: A 6 vector which assigns weights to Cartesian degrees-of-freedom
         error priority
     :param joint_limits: Reject solutions with joint limit violations
     :param seed: A seed for the private RNG used to generate random joint coordinate
         vectors
-    :param pinv: If True, will use the pseudoinverse in the `step` method instead of
+    :param verbose: If True, print the progress of each search: the error and joint
+        coordinates at each iteration, and why a converged solution was rejected
+    :param pinv: If True, will use the pseudoinverse in the ``step`` method instead of
         the normal inverse
     :param kq: The gain for joint limit avoidance. Setting to 0.0 will remove this
         completely from the solution
@@ -814,9 +1006,9 @@ class IK_NR(IKSolver):
         kq: float = 0.0,
         km: float = 0.0,
         ps: float = 0.0,
-        pi: np.ndarray | float = 0.3,
-        **kwargs,
-    ):
+        pi: ArrayLike | float = 0.3,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(
             name=name,
             ilimit=ilimit,
@@ -842,16 +1034,14 @@ class IK_NR(IKSolver):
         if self.km > 0.0:
             self.name += " Jm"
 
-    def step(
-        self, ets: "rtb.ETS", Tep: np.ndarray, q: np.ndarray
-    ) -> Tuple[float, np.ndarray]:
+    def step(self, ets: ETS, Tep: NDArray, q: NDArray) -> tuple[float, NDArray]:
         r"""
         Performs a single iteration of the Newton-Raphson optimisation method
 
         :param ets: The ETS representing the manipulators kinematics
         :param Tep: The desired end-effector pose
         :param q: The current joint coordinate vector
-        :raises numpy.LinAlgError: If a step is impossible due to a linear algebra error
+        :raises numpy.linalg.LinAlgError: If a step is impossible due to a linear algebra error
         :returns: Tuple of ``(E, q)`` where ``E`` is the new error value and ``q`` is
             the new joint coordinate vector
         :rtype: tuple[float, numpy.ndarray]
@@ -895,17 +1085,19 @@ class IK_LM(IKSolver):
     :param tol: Maximum allowed residual error E, where
         :math:`E = \tfrac{1}{2} \vec{e}^\top \mat{W}_e \vec{e}` is a *quadratic* form
         in the 6-vector angle-axis pose error :math:`\vec{e}` (see :meth:`error`).
-        Because `E` is quadratic, `tol` does not bound the linear-scale position/
+        Because ``E`` is quadratic, ``tol`` does not bound the linear-scale position/
         orientation error directly — with the default unit weighting, components of
         :math:`\vec{e}` are only guaranteed to be within roughly
         :math:`\sqrt{2 \cdot \text{tol}}` (e.g. `tol=1e-6` guarantees pose error on
-        the order of 1e-3, not 1e-6). Pick `tol` accordingly if you need a specific
+        the order of 1e-3, not 1e-6). Pick ``tol`` accordingly if you need a specific
         linear-scale accuracy
     :param mask: A 6 vector which assigns weights to Cartesian degrees-of-freedom
         error priority
     :param joint_limits: Reject solutions with joint limit violations
     :param seed: A seed for the private RNG used to generate random joint coordinate
         vectors
+    :param verbose: If True, print the progress of each search: the error and joint
+        coordinates at each iteration, and why a converged solution was rejected
     :param k: Sets the gain value for the damping matrix Wn in the ``step`` method. See
         notes
     :param method: One of "chan", "sugihara" or "wampler". Defines which method is used
@@ -924,7 +1116,7 @@ class IK_LM(IKSolver):
         The following example gets the ``ets`` of a ``panda`` robot object, instantiates
         the IK_LM solver class using default parameters, makes a goal pose ``Tep``,
         and then solves for the joint coordinates which result in the pose ``Tep``
-        using the `solve` method.
+        using the ``solve`` method.
 
     .. runblock:: pycon
     >>> import roboticstoolbox as rtb
@@ -977,13 +1169,13 @@ class IK_LM(IKSolver):
         joint_limits: bool = True,
         seed: int | None = None,
         k: float = 1.0,
-        method="chan",
+        method: str = "chan",
         kq: float = 0.0,
         km: float = 0.0,
         ps: float = 0.0,
-        pi: np.ndarray | float = 0.3,
-        **kwargs,
-    ):
+        pi: ArrayLike | float = 0.3,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(
             name=name,
             ilimit=ilimit,
@@ -1019,19 +1211,19 @@ class IK_LM(IKSolver):
         if self.km > 0.0:
             self.name += " Jm"
 
-    def step(self, ets: "rtb.ETS", Tep: np.ndarray, q: np.ndarray):
+    def step(self, ets: ETS, Tep: NDArray, q: NDArray) -> Any:
         r"""
         Performs a single iteration of the Levenberg-Marquardt optimisation
 
         :param ets: The ETS representing the manipulators kinematics
         :param Tep: The desired end-effector pose
         :param q: The current joint coordinate vector
-        :raises numpy.LinAlgError: If a step is impossible due to a linear algebra error
+        :raises numpy.linalg.LinAlgError: If a step is impossible due to a linear algebra error
         :returns: Tuple of ``(E, q)`` where ``E`` is the new error value and ``q`` is
             the new joint coordinate vector
         :rtype: tuple[float, numpy.ndarray]
 
-        The operation is defined by the choice of `method` when instantiating the class.
+        The operation is defined by the choice of ``method`` when instantiating the class.
 
         The next step is defined as
 
@@ -1067,7 +1259,7 @@ class IK_LM(IKSolver):
             λ E_k \mat{1}_n
 
         where λ is a constant which reportedly does not have much influence on performance.
-        Use the kwarg `k` to adjust the weighting term λ.
+        Use the kwarg ``k`` to adjust the weighting term λ.
 
         **Sugihara's Method**
 
@@ -1080,11 +1272,11 @@ class IK_LM(IKSolver):
 
         where :math:`\hat{\vec{w}}_n \in \mathbb{R}^n`, :math:`\hat{w}_{n_i} = l^2 \sim 0.01 l^2`,
         and :math:`l` is the length of a typical link within the manipulator. We provide the
-        variable `k` as a kwarg to adjust the value of :math:`w_n`.
+        variable ``k`` as a kwarg to adjust the value of :math:`w_n`.
 
         **Wampler's Method**
 
-        Wampler proposed :math:`\vec{w_n}` to be a constant. This is set through the `k` kwarg.
+        Wampler proposed :math:`\vec{w_n}` to be a constant. This is set through the ``k`` kwarg.
         """
 
         Te = ets.eval(q)
@@ -1119,7 +1311,7 @@ class IK_GN(IKSolver):
     Gauss-Newton Numerical Inverse Kinematics Solver
 
     A class which provides functionality to perform numerical inverse kinematics (IK)
-    using the Gauss-Newton method. See `step` method for mathematical description.
+    using the Gauss-Newton method. See ``step`` method for mathematical description.
 
     .. note::
 
@@ -1132,18 +1324,20 @@ class IK_GN(IKSolver):
     :param tol: Maximum allowed residual error E, where
         :math:`E = \tfrac{1}{2} \vec{e}^\top \mat{W}_e \vec{e}` is a *quadratic* form
         in the 6-vector angle-axis pose error :math:`\vec{e}` (see :meth:`error`).
-        Because `E` is quadratic, `tol` does not bound the linear-scale position/
+        Because ``E`` is quadratic, ``tol`` does not bound the linear-scale position/
         orientation error directly — with the default unit weighting, components of
         :math:`\vec{e}` are only guaranteed to be within roughly
         :math:`\sqrt{2 \cdot \text{tol}}` (e.g. `tol=1e-6` guarantees pose error on
-        the order of 1e-3, not 1e-6). Pick `tol` accordingly if you need a specific
+        the order of 1e-3, not 1e-6). Pick ``tol`` accordingly if you need a specific
         linear-scale accuracy
     :param mask: A 6 vector which assigns weights to Cartesian degrees-of-freedom
         error priority
     :param joint_limits: Reject solutions with joint limit violations
     :param seed: A seed for the private RNG used to generate random joint coordinate
         vectors
-    :param pinv: If True, will use the pseudoinverse in the `step` method instead of
+    :param verbose: If True, print the progress of each search: the error and joint
+        coordinates at each iteration, and why a converged solution was rejected
+    :param pinv: If True, will use the pseudoinverse in the ``step`` method instead of
         the normal inverse
     :param kq: The gain for joint limit avoidance. Setting to 0.0 will remove this
         completely from the solution
@@ -1159,7 +1353,7 @@ class IK_GN(IKSolver):
         The following example gets the ``ets`` of a ``panda`` robot object, instantiates
         the `IK_GN` solver class using default parameters, makes a goal pose ``Tep``,
         and then solves for the joint coordinates which result in the pose ``Tep``
-        using the `solve` method.
+        using the ``solve`` method.
 
     .. runblock:: pycon
     >>> import roboticstoolbox as rtb
@@ -1212,9 +1406,9 @@ class IK_GN(IKSolver):
         kq: float = 0.0,
         km: float = 0.0,
         ps: float = 0.0,
-        pi: np.ndarray | float = 0.3,
-        **kwargs,
-    ):
+        pi: ArrayLike | float = 0.3,
+        **kwargs: Any,
+    ) -> None:
         super().__init__(
             name=name,
             ilimit=ilimit,
@@ -1240,16 +1434,14 @@ class IK_GN(IKSolver):
         if self.km > 0.0:
             self.name += " Jm"
 
-    def step(
-        self, ets: "rtb.ETS", Tep: np.ndarray, q: np.ndarray
-    ) -> Tuple[float, np.ndarray]:
+    def step(self, ets: ETS, Tep: NDArray, q: NDArray) -> tuple[float, NDArray]:
         r"""
         Performs a single iteration of the Gauss-Newton optimisation method
 
         :param ets: The ETS representing the manipulators kinematics
         :param Tep: The desired end-effector pose
         :param q: The current joint coordinate vector
-        :raises numpy.LinAlgError: If a step is impossible due to a linear algebra error
+        :raises numpy.linalg.LinAlgError: If a step is impossible due to a linear algebra error
         :returns: Tuple of ``(E, q)`` where ``E`` is the new error value and ``q`` is
             the new joint coordinate vector
         :rtype: tuple[float, numpy.ndarray]
@@ -1297,11 +1489,17 @@ class IK_GN(IKSolver):
 
 class IK_QP(IKSolver):
     r"""
-    Quadratic Progamming Numerical Inverse Kinematics Solver
+    Quadratic Programming Numerical Inverse Kinematics Solver
 
     A class which provides functionality to perform numerical inverse kinematics (IK)
-    using a quadratic programming approach. See `step` method for mathematical
+    using a quadratic programming approach. See ``step`` method for mathematical
     description.
+
+    .. note::
+
+        This needs the packages ``qpsolvers`` and ``quadprog``, which are not
+        installed with the Toolbox by default.  Install them with the ``qp`` extra:
+        ``pip install roboticstoolbox-python[qp]``.
 
     :param name: The name of the IK algorithm
     :param ilimit: How many iterations are allowed within a search before a new search
@@ -1310,17 +1508,19 @@ class IK_QP(IKSolver):
     :param tol: Maximum allowed residual error E, where
         :math:`E = \tfrac{1}{2} \vec{e}^\top \mat{W}_e \vec{e}` is a *quadratic* form
         in the 6-vector angle-axis pose error :math:`\vec{e}` (see :meth:`error`).
-        Because `E` is quadratic, `tol` does not bound the linear-scale position/
+        Because ``E`` is quadratic, ``tol`` does not bound the linear-scale position/
         orientation error directly — with the default unit weighting, components of
         :math:`\vec{e}` are only guaranteed to be within roughly
         :math:`\sqrt{2 \cdot \text{tol}}` (e.g. `tol=1e-6` guarantees pose error on
-        the order of 1e-3, not 1e-6). Pick `tol` accordingly if you need a specific
+        the order of 1e-3, not 1e-6). Pick ``tol`` accordingly if you need a specific
         linear-scale accuracy
     :param mask: A 6 vector which assigns weights to Cartesian degrees-of-freedom
         error priority
     :param joint_limits: Reject solutions with joint limit violations
     :param seed: A seed for the private RNG used to generate random joint coordinate
         vectors
+    :param verbose: If True, print the progress of each search: the error and joint
+        coordinates at each iteration, and why a converged solution was rejected
     :param kj: A gain for joint velocity norm minimisation
     :param ks: A gain which adjusts the cost of slack (intentional error)
     :param kq: The gain for joint limit avoidance. Setting to 0.0 will remove this
@@ -1331,14 +1531,14 @@ class IK_QP(IKSolver):
         allowed to approach to its limit
     :param pi: The influence angle/distance (in radians or metres) in null space motion
         becomes active
-    :raises ImportError: If the package ``qpsolvers`` is not installed
+    :raises ImportError: If the package ``qpsolvers`` is not installed, see the note above
 
     Example::
 
         The following example gets the ``ets`` of a ``panda`` robot object, instantiates
         the `IK_QP` solver class using default parameters, makes a goal pose ``Tep``,
         and then solves for the joint coordinates which result in the pose ``Tep``
-        using the `solve` method.
+        using the ``solve`` method.
 
     .. runblock:: pycon
     >>> import roboticstoolbox as rtb
@@ -1382,18 +1582,18 @@ class IK_QP(IKSolver):
         mask: ArrayLike | None = None,
         joint_limits: bool = True,
         seed: int | None = None,
-        kj=0.01,
-        ks=1.0,
+        kj: float = 0.01,
+        ks: float = 1.0,
         kq: float = 0.0,
         km: float = 0.0,
         ps: float = 0.0,
-        pi: np.ndarray | float = 0.3,
-        **kwargs,
-    ):
+        pi: ArrayLike | float = 0.3,
+        **kwargs: Any,
+    ) -> None:
         if not _qp:  # pragma: nocover
             raise ImportError(
-                "the package qpsolvers is required for this class. \nInstall using 'pip"
-                " install qpsolvers'"
+                "the packages qpsolvers and quadprog are required for this class. "
+                "\nInstall them using 'pip install roboticstoolbox-python[qp]'"
             )
 
         super().__init__(
@@ -1422,16 +1622,14 @@ class IK_QP(IKSolver):
         if self.km > 0.0:
             self.name += " Jm"
 
-    def step(
-        self, ets: "rtb.ETS", Tep: np.ndarray, q: np.ndarray
-    ) -> Tuple[float, np.ndarray]:
+    def step(self, ets: ETS, Tep: NDArray, q: NDArray) -> tuple[float, NDArray]:
         r"""
         Performs a single iteration of the QP optimisation method
 
         :param ets: The ETS representing the manipulators kinematics
         :param Tep: The desired end-effector pose
         :param q: The current joint coordinate vector
-        :raises numpy.LinAlgError: If a step is impossible due to a linear algebra error
+        :raises numpy.linalg.LinAlgError: If a step is impossible due to a linear algebra error
         :returns: Tuple of ``(E, q)`` where ``E`` is the new error value and ``q`` is
             the new joint coordinate vector
         :rtype: tuple[float, numpy.ndarray]
@@ -1514,7 +1712,7 @@ class IK_QP(IKSolver):
         # Slack component of Q
         Q[ets.n :, ets.n :] = self.ks * (1 / np.sum(np.abs(e))) * np.eye(6)
 
-        # The equality contraints
+        # The equality constraints
         Aeq = np.concatenate((J, np.eye(6)), axis=1)
         beq = e.reshape((6,))
 
@@ -1527,16 +1725,17 @@ class IK_QP(IKSolver):
             Ain_l = np.zeros((ets.n, ets.n))
             Bin_l = np.zeros(ets.n)
 
-            for i in range(ets.n):
+            for i, jindex in enumerate(ets.jindices):
                 ql0 = ets.qlim[0, i]
                 ql1 = ets.qlim[1, i]
+                qi = q[jindex]
 
-                if ql1 - q[i] <= self.pi[i]:
-                    Bin_l[i] = ((ql1 - q[i]) - self.ps) / (self.pi[i] - self.ps)
+                if ql1 - qi <= self.pi[i]:
+                    Bin_l[i] = ((ql1 - qi) - self.ps) / (self.pi[i] - self.ps)
                     Ain_l[i, i] = 1
 
-                if q[i] - ql0 <= self.pi[i]:
-                    Bin_l[i] = -(((ql0 - q[i]) + self.ps) / (self.pi[i] - self.ps))
+                if qi - ql0 <= self.pi[i]:
+                    Bin_l[i] = -(((ql0 - qi) + self.ps) / (self.pi[i] - self.ps))
                     Ain_l[i, i] = -1
 
             Ain[: ets.n, : ets.n] = Ain_l
@@ -1557,10 +1756,10 @@ class IK_QP(IKSolver):
         if xd is None:  # pragma: nocover
             raise np.linalg.LinAlgError("QP Unsolvable")
 
-        q += xd[: ets.n]
+        q[ets.jindices] += xd[: ets.n]
 
         _, E = self.error(ets.eval(q), Tep)
-        return E, q
+        return E, q[ets.jindices]
 
 
 if __name__ == "__main__":  # pragma nocover

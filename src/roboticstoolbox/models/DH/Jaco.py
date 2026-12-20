@@ -1,8 +1,13 @@
-#!/usr/bin/env python
 
-from math import sin, cos
+from __future__ import annotations
+
+#!/usr/bin/env python
+from math import sin
+
 import numpy as np
+
 from roboticstoolbox import DHRobot, RevoluteDH
+
 # from spatialmath import SE3
 
 
@@ -33,13 +38,14 @@ class Jaco(DHRobot):
     .. note::
         - SI units are used.
 
-    :references:
-        - "DH Parameters of Jaco" Version 1.0.8, July 25, 2013.
+    .. rubric:: References
 
-    :seealso: :func:`Mico`
+    - "DH Parameters of Jaco" Version 1.0.8, July 25, 2013.
+
+    .. seealso:: :func:`Mico`
     """
 
-    def __init__(self, symbolic=False):
+    def __init__(self, symbolic: bool = False) -> None:
 
         if symbolic:
             import spatialmath.base.symbolic as sym

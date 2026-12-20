@@ -1,7 +1,9 @@
-#!/usr/bin/env python
+from __future__ import annotations
 
+#!/usr/bin/env python
 import numpy as np
 from spatialmath import SE3
+
 from roboticstoolbox.models.URDF.URDFRobot import URDFRobot
 
 
@@ -24,21 +26,24 @@ class vx300(URDFRobot):
     - qz, zero joint angle configuration, 'L' shaped configuration
     - qr, vertical 'READY' configuration
 
-    :reference:
-        - https://docs.trossenrobotics.com/interbotix_xsarms_docs/specifications/vx300.html
+    .. rubric:: References
+
+    - https://docs.trossenrobotics.com/interbotix_xsarms_docs/specifications/vx300.html
 
     .. codeauthor:: Jesse Haviland
     .. sectionauthor:: Peter Corke
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(
             "trossen_descriptions/urdf/vx300.urdf.xacro",
             manufacturer="Interbotix",
             gripper_link_name="/ee_arm_link",
         )
 
-        self.grippers[0].tool = SE3(0.06437, 0, 0)
+        # the tool frame is the URDF's ee_gripper_link, which is a fixed translation
+        # along x from ee_arm_link
+        self.grippers[0].tool = SE3.Tx(0.064375)
 
         self.qr = np.array([0, -0.3, 0.8, -0.5, 0])
         self.qz = np.zeros(5)

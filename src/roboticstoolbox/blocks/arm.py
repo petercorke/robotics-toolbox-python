@@ -1,15 +1,18 @@
-import numpy as np
-from math import sin, cos, pi
+from __future__ import annotations
 
 # import matplotlib.pyplot as plt
-import time
-from spatialmath import SE3
+from math import cos, pi, sin
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
 import spatialmath.base as smb
-
-from bdsim.block_types import GraphicsBlock, ContinuousBlock, FunctionBlock, SourceBlock
-
+from bdsim.block_types import ContinuousBlock, FunctionBlock, GraphicsBlock, SourceBlock
+from bdsim.components import deprecated_block
+from spatialmath import SE3
 
 from roboticstoolbox import quintic_func, trapezoidal_func
+from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 """
 Robot blocks:
@@ -19,6 +22,11 @@ Robot blocks:
 
 """
 # The constructor of each class ``MyClass`` with a ``@block`` decorator becomes a method ``MYCLASS()`` of the BlockDiagram instance.
+
+
+def _check_gravity(value: Any) -> Any:
+    """Gravity is None, for the robot's own, or a 3-vector, which replaces ``value``."""
+    return None if value is None else smb.getvector(value, 3)
 
 
 # ------------------------------------------------------------------------ #
@@ -51,7 +59,7 @@ class FKine(FunctionBlock):
     Compute the end-effector pose as an SE(3) object as a function of the input joint
     configuration.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.fkine`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.fkine`
     """
 
     nin = 1
@@ -59,7 +67,7 @@ class FKine(FunctionBlock):
     inlabels = ("q",)
     outlabels = ("T",)
 
-    def __init__(self, robot=None, args={}, **blockargs):
+    def __init__(self, robot: Any = None, args: Any = {}, **blockargs: Any) -> None:
         """
         :param ``*inputs``: Optional incoming connections
         :type ``*inputs``: Block or Plug
@@ -78,11 +86,13 @@ class FKine(FunctionBlock):
 
         self.robot = robot
         self.args = args
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("args", coerce=False)
 
         self.inport_names(("q",))
         self.outport_names(("T",))
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         q = inports[0]
         return [self.robot.fkine(q, **self.args)]
 
@@ -122,7 +132,7 @@ class IKine(FunctionBlock):
     :note: The solution may not exist and is not unique.  The solution will depend
         on the initial joint configuration ``q0``.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.ik_LM`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.ik_LM`
     """
 
     nin = 1
@@ -132,14 +142,14 @@ class IKine(FunctionBlock):
 
     def __init__(
         self,
-        robot=None,
-        q0=None,
-        useprevious=True,
-        ik=None,
-        args={},
-        seed=None,
-        **blockargs,
-    ):
+        robot: Any = None,
+        q0: Any = None,
+        useprevious: bool = True,
+        ik: Any = None,
+        args: Any = {},
+        seed: Any = None,
+        **blockargs: Any,
+    ) -> None:
         """
         :param robot: Robot model, defaults to None
         :type robot: Robot subclass, optional
@@ -170,17 +180,24 @@ class IKine(FunctionBlock):
             ik = robot.ikine_LM
         self.ik = ik
         self.args = args
-        self.seed = 0
+        # the seed argument used to be ignored, which left it at 0
+        self.seed = 0 if seed is None else seed
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("q0", when="setup", coerce=False)  # start() copies it
+        self.add_param("useprevious")
+        self.add_param("ik", coerce=False)
+        self.add_param("args", coerce=False)
+        self.add_param("seed", coerce=False)
 
         self.inport_names(("T",))
         self.outport_names(("q",))
 
-    def start(self):
-        super().start()
+    def start(self, simstate: Any) -> None:
+        super().start(simstate)
         if self.useprevious:
             self.qprev = self.q0
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         if self.useprevious:
             q0 = self.qprev
         else:
@@ -230,7 +247,7 @@ class Jacobian(FunctionBlock):
     Jacobian can be computed in the world or end-effector frame, for spatial or
     analytical velocity, and its inverse, damped inverse or transpose can be returned.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.jacob0`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.jacob0`
         :meth:`~roboticstoolbox.robot.Robot.Robot.jacobe`
         :meth:`~roboticstoolbox.robot.Robot.Robot.jacob0_analytical`
     """
@@ -242,15 +259,15 @@ class Jacobian(FunctionBlock):
 
     def __init__(
         self,
-        robot,
-        frame="0",
-        representation=None,
-        inverse=False,
-        pinv=False,
-        damping=None,
-        transpose=False,
-        **blockargs,
-    ):
+        robot: Any,
+        frame: str = "0",
+        representation: Any = None,
+        inverse: bool = False,
+        pinv: bool = False,
+        damping: Any = None,
+        transpose: bool = False,
+        **blockargs: Any,
+    ) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -287,35 +304,86 @@ class Jacobian(FunctionBlock):
 
         self.robot = robot
 
-        if frame in (0, "0"):
-            if representation is None:
-                self.jfunc = robot.jacob0
-            else:
-                self.jfunc = lambda q: robot.jacob0_analytical(
-                    q, representation=representation
-                )
-        elif frame == "e":
-            if representation is None:
-                self.jfunc = robot.jacobe
-            else:
-                raise ValueError("cannot compute analytical Jacobian in EE frame")
-        else:
-            raise ValueError("unknown frame")
+        self._frame = frame
+        self._representation = representation
+        self.jfunc = self._make_jfunc(frame, representation)
 
-        if inverse and robot.n != 6:
-            raise ValueError("cannot invert a non square Jacobian")
-        if inverse and pinv:
-            raise ValueError("can only set one of inverse and pinv")
+        self._inverse = False
+        self._pinv = False
         self.inverse = inverse
         self.pinv = pinv
         self.damping = damping
         self.transpose = transpose
-        self.representation = representation
+
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("frame")
+        self.add_param("representation", coerce=False)
+        self.add_param("inverse")
+        self.add_param("pinv")
+        self.add_param("damping", coerce=False)
+        self.add_param("transpose")
 
         self.inport_names(("q",))
         self.outport_names(("J",))
 
-    def output(self, t, inports, x):
+    def _make_jfunc(self, frame: Any, representation: Any) -> Callable[[Any], Any]:
+        """The function that computes the Jacobian, or ValueError if not possible."""
+        robot = self.robot
+        if frame in (0, "0"):
+            if representation is None:
+                return robot.jacob0
+            return lambda q: robot.jacob0_analytical(q, representation=representation)
+        elif frame == "e":
+            if representation is None:
+                return robot.jacobe
+            raise ValueError("cannot compute analytical Jacobian in EE frame")
+        raise ValueError("unknown frame")
+
+    @property
+    def frame(self) -> str:
+        """The frame the Jacobian is computed in, ``"0"`` or ``"e"``."""
+        return self._frame
+
+    @frame.setter
+    def frame(self, value: str) -> None:
+        self.jfunc = self._make_jfunc(value, self._representation)
+        self._frame = value
+
+    @property
+    def representation(self) -> str | None:
+        """The representation of the analytical Jacobian, None for the geometric."""
+        return self._representation
+
+    @representation.setter
+    def representation(self, value: str | None) -> None:
+        self.jfunc = self._make_jfunc(self._frame, value)
+        self._representation = value
+
+    @property
+    def inverse(self) -> bool:
+        """Output the inverse of the Jacobian, which must be square."""
+        return self._inverse
+
+    @inverse.setter
+    def inverse(self, value: bool) -> None:
+        if value and self.robot.n != 6:
+            raise ValueError("cannot invert a non square Jacobian")
+        if value and self._pinv:
+            raise ValueError("can only set one of inverse and pinv")
+        self._inverse = bool(value)
+
+    @property
+    def pinv(self) -> bool:
+        """Output the pseudo-inverse of the Jacobian."""
+        return self._pinv
+
+    @pinv.setter
+    def pinv(self, value: bool) -> None:
+        if value and self._inverse:
+            raise ValueError("can only set one of inverse and pinv")
+        self._pinv = bool(value)
+
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         q = inports[0]
 
         J = self.jfunc(q)
@@ -369,7 +437,7 @@ class ArmPlot(GraphicsBlock):
 
     Create a robot animation using the robot's ``plot`` method.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.plot`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.plot`
     """
 
     nin = 1
@@ -377,7 +445,9 @@ class ArmPlot(GraphicsBlock):
     inlabels = ("q",)
     PLOT3D = True
 
-    def __init__(self, robot=None, q0=None, backend=None, **blockargs):
+    def __init__(
+        self, robot: Any = None, q0: Any = None, backend: Any = None, **blockargs: Any
+    ) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -399,9 +469,12 @@ class ArmPlot(GraphicsBlock):
         self.robot = robot
         self.backend = backend
         self.q0 = q0
-        self.env = None
+        self.env: Any = None
+        self.add_param("robot", when="never")  # fixes the input size
+        self.add_param("q0", when="setup", coerce=False)  # start() plots it
+        self.add_param("backend", when="setup")
 
-    def start(self, simstate):
+    def start(self, simstate: Any) -> None:
         # create the plot
         # super().reset()
         # if state.options.graphics:
@@ -410,8 +483,8 @@ class ArmPlot(GraphicsBlock):
         if not self._enabled:
             return
 
-        assert self.fig is not None
-        assert self.ax is not None
+        assert self.fig is not None  # nosec B101: narrows the type for mypy
+        assert self.ax is not None  # nosec B101: narrows the type for mypy
         self.env = self.robot.plot(
             self.q0,
             backend=self.backend,
@@ -419,15 +492,33 @@ class ArmPlot(GraphicsBlock):
             block=False,
         )
 
-    def step(self, t, inports):
+    def step(self, t: Any, inports: Any) -> None:
         if not self._enabled:
             return
 
         # update the robot plot
-        self.robot.q = inports[0]
+        self._set_pose(inports[0])
         self.env.step()
 
         super().step(t, inports)
+
+    def _set_pose(self, q: ArrayLike) -> None:
+        """
+        Move the plotted robot to a joint configuration
+
+        :param q: joint configuration
+
+        A plot made with an initial pose, as :meth:`start` does, holds that pose and
+        ignores ``robot.q``, so the plots of the scene are moved as well as the robot.
+        This is the one place that knows how, so that anything that drives this block
+        differently, such as bdsim's notebook support, can call it and not repeat it.
+        """
+        self.robot.q = q
+        if self.env is None:
+            return
+
+        for robot_plot in self.env.robots:
+            robot_plot.q = q
 
 
 # ======================================================================== #
@@ -467,8 +558,8 @@ class JTraj(SourceBlock):
     ``qf`` over the course of the simulation. A quintic (5th order) polynomial is used
     with default zero boundary conditions for velocity and acceleration.
 
-    :seealso: :func:`~roboticstoolbox.tools.trajectory.ctraj`
-        :func:`~roboticstoolbox.tools.trajectory.xplot`
+    .. seealso:: :func:`~roboticstoolbox.tools.trajectory.ctraj`
+        ``xplot``
         :func:`~roboticstoolbox.tools.trajectory.jtraj`
     """
 
@@ -476,7 +567,15 @@ class JTraj(SourceBlock):
     nout = 3
     outlabels = ("q", "qd", "qdd")
 
-    def __init__(self, q0, qf, qd0=None, qdf=None, T=None, **blockargs):
+    def __init__(
+        self,
+        q0: Any,
+        qf: Any,
+        qd0: Any = None,
+        qdf: Any = None,
+        T: Any = None,
+        **blockargs: Any,
+    ) -> None:
         """
 
         :param q0: initial joint coordinate
@@ -510,31 +609,35 @@ class JTraj(SourceBlock):
         if qd0 is None:
             qd0 = np.zeros(q0.shape)
         else:
-            qd0 = getvector(qd0)
+            qd0 = smb.getvector(qd0)
             if not len(qd0) == len(q0):
                 raise ValueError("qd0 has wrong size")
         if qdf is None:
             qdf = np.zeros(q0.shape)
         else:
-            qd1 = getvector(qdf)
-            if not len(qd1) == len(q0):
-                raise ValueError("qd1 has wrong size")
+            qdf = smb.getvector(qdf)
+            if not len(qdf) == len(q0):
+                raise ValueError("qdf has wrong size")
 
         self.q0 = q0
         self.qf = qf
         self.qd0 = qd0
-        self.qdf = qf
+        self.qdf = qdf
 
-        self.coeffs = None  # indicate that coefficients have not been computed yet
+        self.coeffs: Any = None  # indicate that coefficients have not been computed yet
 
         self.T = T
 
-    def start(self, simstate):
-        if self.T is None:
-            # use simulation tmax
-            self.T = simstate.tf
+        # start() computes the coefficients from all of these
+        self.add_param("q0", when="setup")
+        self.add_param("qf", when="setup")
+        self.add_param("qd0", when="setup")
+        self.add_param("qdf", when="setup")
+        self.add_param("T", when="setup", coerce=False)  # None is the run length
 
-        tscal = self.T
+    def start(self, simstate: Any) -> None:
+        # None is the length of the run, which can differ from one run to the next
+        tscal = simstate.tf if self.T is None else self.T
         self.tscal = tscal
 
         q0 = self.q0
@@ -564,7 +667,7 @@ class JTraj(SourceBlock):
             ]
         )
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         if self.coeffs is None:
             # called from compile before start() is called
             n = len(self.q0)
@@ -619,17 +722,19 @@ class CTraj(SourceBlock):
     to provide initial acceleration and final deceleration.  Otherwise,
     motion is at constant velocity.
 
-    :seealso: :meth:`~spatialmath.pose3d.SE3.interp`
+    .. seealso:: :meth:`~spatialmath.pose3d.SE3.interp`
         :func:`~roboticstoolbox.tools.trajectory.ctraj`
-        :func:`~roboticstoolbox.tools.trajectory.xplot`
+        ``xplot``
         :func:`~roboticstoolbox.tools.trajectory.jtraj`
     """
 
     nin = 0
     nout = 1
-    outlabels = ("T",)
+    outlabels = ("pose",)
 
-    def __init__(self, T1, T2, T, trapezoidal=True, **blockargs):
+    def __init__(
+        self, T1: Any, T2: Any, T: Any, trapezoidal: bool = True, **blockargs: Any
+    ) -> None:
         """
         :param T1: initial pose
         :type T1: SE3
@@ -651,18 +756,23 @@ class CTraj(SourceBlock):
         self.T2 = T2
         self.T = T
         self.trapezoidal = trapezoidal
+        self.add_param("T1", coerce=False)
+        self.add_param("T2", coerce=False)
+        self.add_param("T", when="setup", coerce=False)  # None is the run length
+        self.add_param("trapezoidal", when="setup")
 
-    def start(self, simstate):
-        if self.T is None:
-            self.T = simstate.T
+    def start(self, simstate: Any) -> None:
+        # None is the length of the run, which can differ from one run to the next
+        self._T_run = simstate.T if self.T is None else self.T
         if self.trapezoidal:
-            self.trapezoidalfunc = trapezoidal_func(0.0, 1.0, self.T)
+            self.trapezoidalfunc = trapezoidal_func(0.0, 1.0, self._T_run)
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
+        s: Any
         if self.trapezoidal:
             s = self.trapezoidalfunc(t)[0]  # get the position from the trapezoidal function
         else:
-            s = min(t / self.T, 1.0)
+            s = min(t / self._T_run, 1.0)
 
         return [self.T1.interp(self.T2, s)]
 
@@ -676,7 +786,7 @@ class CirclePath(SourceBlock):
 
     Circular motion.
 
-    :inputs: 0 or 1
+    :inputs: 0
     :outputs: 1
     :states: 0
 
@@ -707,13 +817,13 @@ class CirclePath(SourceBlock):
     def __init__(
         self,
         radius: float = 1,
-        centre=(0, 0, 0),
-        pose=None,
+        centre: Any = (0, 0, 0),
+        pose: Any = None,
         frequency: float = 1,
         unit: str = "rps",
         phase: float | None = None,
-        **blockargs,
-    ):
+        **blockargs: Any,
+    ) -> None:
         """
         :param radius: radius of circle, defaults to 1
         :type radius: float
@@ -732,33 +842,56 @@ class CirclePath(SourceBlock):
         """
         if phase is None:
             phase = 0
-
         # TODO
         # flag to rotate the frame rather than just translate it
         super().__init__(**blockargs)
-
-        if unit == "rps":
-            omega = frequency * 2 * pi
-            phase = phase * 2 * pi
-        elif unit == "rad":
-            omega = frequency
-
-            # Redundant assignment, commented for LGTM
-            # phase = phase
-        else:
+        if unit not in ("rps", "rad"):
             raise ValueError("bad units: rps or rad")
-
+        self.unit = unit
         self.radius = radius
-        assert len(centre) == 3, "centre must be a 3 vector"
+        if len(centre) != 3:
+            raise ValueError("centre must be a 3 vector")
         self.centre = centre
         self.pose = pose
-        self.omega = omega
+        # frequency and phase are kept in the unit they were given in, and the
+        # angular rate and phase that output() uses are derived from them
+        self.frequency = frequency
         self.phase = phase
-
         self.outport_names(("y",))
+        self.add_param("radius")
+        self.add_param("centre", validate=self._check_centre, coerce=False)
+        self.add_param("pose", coerce=False)
+        self.add_param("frequency")
+        self.add_param("unit", when="never")  # what frequency and phase mean
+        self.add_param("phase")
 
-    def output(self, t, inports, x):
-        theta = t * self.omega + self.phase
+    @staticmethod
+    def _check_centre(value: Any) -> None:
+        if len(value) != 3:
+            raise ValueError("centre must be a 3 vector")
+
+    @property
+    def frequency(self) -> float:
+        """Frequency of the circle, in the units of ``unit``."""
+        return self._frequency
+
+    @frequency.setter
+    def frequency(self, value: float) -> None:
+        self._frequency = value
+        self.omega = value * 2 * pi if self.unit == "rps" else value
+
+    @property
+    def phase(self) -> float:
+        """Phase of the circle, in the units of ``unit`` (cycles or radians)."""
+        return self._phase
+
+    @phase.setter
+    def phase(self, value: float) -> None:
+        self._phase = value
+        self._phase_rad = value * 2 * pi if self.unit == "rps" else value
+
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
+        theta = t * self.omega + self._phase_rad
         x = self.radius * cos(theta) + self.centre[0]
         y = self.radius * sin(theta) + self.centre[1]
         p = (x, y, self.centre[2])
@@ -772,7 +905,7 @@ class CirclePath(SourceBlock):
 
 class Trapezoidal(SourceBlock):
     r"""
-    :blockname:`Trapezoidal`
+    :blockname:`TRAPEZOIDAL`
 
     Trapezoidal scalar trajectory
 
@@ -804,16 +937,21 @@ class Trapezoidal(SourceBlock):
     Scalar trapezoidal trajectory that varies from ``q0`` to ``qf`` over the
     simulation period.
 
-    :seealso: :func:`ctraj`, :func:`qplot`, :func:`~SerialLink.jtraj`
+    .. versionchanged:: 1.5.0
+        The outputs are scalars, as the table says.  They were arrays with one
+        element, because ``trapezoidal_func`` returned arrays for a scalar
+        time.
+
+    .. seealso:: ``ctraj``, ``xplot``, :func:`~roboticstoolbox.tools.trajectory.jtraj`
     """
 
     nin = 0
     nout = 3
     outlabels = ("q", "qd", "qdd")
 
-    # TODO: change name to Trapezoidal, check if used anywhere
-
-    def __init__(self, q0, qf, V=None, T=None, **blockargs):
+    def __init__(
+        self, q0: Any, qf: Any, V: Any = None, T: Any = None, **blockargs: Any
+    ) -> None:
         """
         Compute a joint-space trajectory
 
@@ -821,6 +959,8 @@ class Trapezoidal(SourceBlock):
         :type q0: float
         :param qf: final joint coordinate
         :type qf: float
+        :param V: not used
+        :type V: float, optional
         :param T: maximum time, defaults to None
         :type T: float, optional
         :param blockargs: |BlockOptions|
@@ -833,14 +973,33 @@ class Trapezoidal(SourceBlock):
         self.T = T
         self.q0 = q0
         self.qf = qf
+        # start() builds the trajectory from these
+        self.add_param("q0", when="setup", coerce=False)
+        self.add_param("qf", when="setup", coerce=False)
+        self.add_param("V", when="never")  # accepted and ignored
+        self.add_param("T", when="setup", coerce=False)  # None is the run length
 
-    def start(self, simstate):
-        if self.T is None:
-            self.T = simstate.T
-        self.trapezoidalfunc = trapezoidal_func(self.q0, self.qf, self.T)
+    def start(self, simstate: Any) -> None:
+        # None is the length of the run, which can differ from one run to the next
+        T = simstate.T if self.T is None else self.T
+        self.trapezoidalfunc = trapezoidal_func(self.q0, self.qf, T)
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         return list(self.trapezoidalfunc(t))
+
+
+@deprecated_block("Trapezoidal")
+class LSPB(Trapezoidal):
+    r"""
+    :blockname:`LSPB <TRAPEZOIDAL>`
+
+    Deprecated: use ``Trapezoidal`` instead.
+
+    .. deprecated:: 1.6.0
+        ``LSPB`` (linear segment with parabolic blend) was renamed ``Trapezoidal``.
+        This alias lets block diagrams made before the rename load, with a
+        ``FutureWarning`` when the block is created.
+    """
 
 
 # ------------------------------------------------------------------------ #
@@ -888,7 +1047,12 @@ class Traj(FunctionBlock):
     - a linear function from 0 to ``T`` or maximum simulation time if `time` is True, or
     - the value [0, 1] given on inport port if `time` is False
 
-    :seealso: :func:`spatialmath.base.mtraj`
+    .. versionchanged:: 1.5.0
+        An unknown ``traj`` raises ``ValueError`` when the block is created.  It
+        previously failed with an ``UnboundLocalError`` when the simulation
+        started.  The outputs are unchanged.
+
+    .. seealso:: :func:`spatialmath.base.mtraj`
     """
 
     nin = -1
@@ -898,7 +1062,15 @@ class Traj(FunctionBlock):
     # TODO: this needs work, need better description of what this does for
     # time-based case
 
-    def __init__(self, y0=0, yf=1, T=None, time=False, traj="trapezoidal", **blockargs):
+    def __init__(
+        self,
+        y0: ArrayLike | float = 0,
+        yf: ArrayLike | float = 1,
+        T: Any = None,
+        time: bool = False,
+        traj: str = "trapezoidal",
+        **blockargs: Any,
+    ) -> None:
         """
         :param y0: initial value, defaults to 0
         :type y0: array_like(m), optional
@@ -925,29 +1097,41 @@ class Traj(FunctionBlock):
 
         super().__init__(nin=nin, blockclass=blockclass, **blockargs)
 
-        y0 = smb.getvector(y0)
-        yf = smb.getvector(yf)
-        assert len(y0) == len(yf), "y0 and yf must have same length"
+        y0v = smb.getvector(y0)
+        yfv = smb.getvector(yf)
+        if len(y0v) != len(yfv):
+            raise ValueError("y0 and yf must have same length")
 
-        self.y0 = y0
-        self.yf = yf
+        self.y0 = y0v
+        self.yf = yfv
         self.time = time
         self.T = T
+        if traj not in ("trapezoidal", "quintic"):
+            raise ValueError(
+                f"unknown traj {traj!r}, must be 'trapezoidal' or 'quintic'"
+            )
         self.traj = traj
-
         self.outport_names(("y", "yd", "ydd"))
+        # start() builds the trajectory from these
+        self.add_param("y0", when="setup")
+        self.add_param("yf", when="setup")
+        self.add_param("T", when="setup", coerce=False)  # None is the run length
+        self.add_param("time", when="never")  # source or function block
+        self.add_param("traj", when="setup", validate=self._check_traj)
 
-    def start(self, simstate):
+    @staticmethod
+    def _check_traj(value: str) -> None:
+        if value not in ("trapezoidal", "quintic"):
+            raise ValueError(
+                f"unknown traj {value!r}, must be 'trapezoidal' or 'quintic'"
+            )
+
+    def start(self, simstate: Any) -> None:
         # if self.time:
         #     assert self.x[0] <= 0, "interpolation not defined for t=0"
         #     assert self.x[-1] >= simstate.T, "interpolation not defined for t=T"
 
-        if self.traj == "trapezoidal":
-            trajfunc = trapezoidal_func
-        elif self.traj == "quintic":
-            trajfunc = quintic_func
-
-        self.trajfuncs = []
+        self.trajfuncs: list[Callable[[Any], tuple[Any, Any, Any]]] = []
 
         if self.time:
             # time based
@@ -961,14 +1145,19 @@ class Traj(FunctionBlock):
         self.xmax = xmax
 
         for i in range(len(self.y0)):
-            self.trajfuncs.append(trajfunc(self.y0[i], self.yf[i], xmax))
+            if self.traj == "trapezoidal":
+                self.trajfuncs.append(trapezoidal_func(self.y0[i], self.yf[i], xmax))
+            else:
+                self.trajfuncs.append(quintic_func(self.y0[i], self.yf[i], xmax))
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         if not self.time:
             t = inports[0]
 
-        assert t >= 0, "interpolation not defined for x<0"
-        assert t <= self.xmax, "interpolation not defined for x>" + str(self.xmax)
+        if t < 0:
+            raise ValueError("interpolation not defined for x<0")
+        if t > self.xmax:
+            raise ValueError("interpolation not defined for x>" + str(self.xmax))
 
         out = []
         for i in range(len(self.y0)):
@@ -990,7 +1179,7 @@ class IDyn(FunctionBlock):
     r"""
     :blockname:`IDYN`
 
-    Robot arm forward dynamics model.
+    Robot arm inverse dynamics model.
 
     :inputs: 3
     :outputs: 1
@@ -1026,15 +1215,15 @@ class IDyn(FunctionBlock):
 
     .. todo:: end-effector wrench input, base wrench output, payload input
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.rne`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.rne`
     """
 
     nin = 3
     nout = 1
     inlabels = ("q", "qd", "qdd")
-    outlabels = "τ"
+    outlabels = ("τ",)
 
-    def __init__(self, robot, gravity=None, **blockargs):
+    def __init__(self, robot: Any, gravity: Any = None, **blockargs: Any) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -1053,13 +1242,15 @@ class IDyn(FunctionBlock):
 
         self.robot = robot
         self.gravity = None if gravity is None else smb.getvector(gravity, 3)
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("gravity", validate=_check_gravity, coerce=False)
 
         # state vector is [q qd]
 
         self.inport_names(("q", "qd", "qdd"))
         self.outport_names(("$\tau$",))
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         tau = self.robot.rne(inports[0], inports[1], inports[2], gravity=self.gravity)
         return [tau]
 
@@ -1096,15 +1287,15 @@ class Gravload(FunctionBlock):
     Compute generalized joint forces due to gravity for the input joint
     configuration.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.gravload`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.gravload`
     """
 
     nin = 1
     nout = 1
     inlabels = ("q",)
-    outlabels = "τ"
+    outlabels = ("τ",)
 
-    def __init__(self, robot, gravity=None, **blockargs):
+    def __init__(self, robot: Any, gravity: Any = None, **blockargs: Any) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -1123,10 +1314,12 @@ class Gravload(FunctionBlock):
 
         self.robot = robot
         self.gravity = None if gravity is None else smb.getvector(gravity, 3)
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("gravity", validate=_check_gravity, coerce=False)
         self.inport_names(("q",))
         self.outport_names(("$\tau$",))
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         tau = self.robot.gravload(inports[0], gravity=self.gravity)
         return [tau]
 
@@ -1159,16 +1352,22 @@ class Gravload_X(FunctionBlock):
 
     Compute end-effector wrench due to gravity for the input end-effector pose.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.gravload_x`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.gravload_x`
         :meth:`~roboticstoolbox.robot.Robot.Robot.gravload`
     """
 
     nin = 1
     nout = 1
     inlabels = ("q",)
-    outlabels = "w"
+    outlabels = ("w",)
 
-    def __init__(self, robot, representation="rpy/xyz", gravity=None, **blockargs):
+    def __init__(
+        self,
+        robot: Any,
+        representation: str = "rpy/xyz",
+        gravity: Any = None,
+        **blockargs: Any,
+    ) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -1189,11 +1388,14 @@ class Gravload_X(FunctionBlock):
 
         self.robot = robot
         self.gravity = None if gravity is None else smb.getvector(gravity, 3)
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("gravity", validate=_check_gravity, coerce=False)
         self.inport_names(("q",))
         self.outport_names(("$\tau$",))
         self.representation = representation
+        self.add_param("representation")
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         q = inports[0]
         w = self.robot.gravload_x(
             q, representation=self.representation, gravity=self.gravity
@@ -1209,10 +1411,6 @@ class Inertia(FunctionBlock):
     :blockname:`INERTIA`
 
     Robot arm inertia matrix.
-
-    :inputs: 1 [ndarray(N)]
-    :outputs: 3 [ndarray(N,N)]
-    :states: 0
 
     :inputs: 1
     :outputs: 1
@@ -1236,15 +1434,15 @@ class Inertia(FunctionBlock):
 
     Joint-space inertia matrix (mass matrix) as a function of joint configuration.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.inertia`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.inertia`
     """
 
     nin = 1
     nout = 1
     inlabels = ("q",)
-    outlabels = "M"
+    outlabels = ("M",)
 
-    def __init__(self, robot, **blockargs):
+    def __init__(self, robot: Any, **blockargs: Any) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -1258,10 +1456,11 @@ class Inertia(FunctionBlock):
         # self.type = "inertia"
 
         self.robot = robot
+        self.add_param("robot", when="never")  # fixes the ports
         self.inport_names(("q",))
         self.outport_names(("M",))
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         q = inports[0]
         M = self.robot.inertia(q)
         return [M]
@@ -1289,29 +1488,38 @@ class Inertia_X(FunctionBlock):
             - Description
         *   - Input
             - 0
-            - ndarray(6)
-            - :math:`\mathit{x}`, end-effector pose
+            - ndarray(n)
+            - :math:`\mathit{q}`, joint coordinates
         *   - Output
             - 0
             - ndarray(6,6)
             - :math:`\mathbf{M_x}`, task-space mass matrix
 
-    Task-space inertia matrix as a function of end-effector pose.
+    Task-space inertia matrix as a function of joint coordinates.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.inertia_x`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.inertia_x`
     """
 
     nin = 1
     nout = 1
     inlabels = ("q",)
-    outlabels = "M"
+    outlabels = ("M",)
 
-    def __init__(self, robot, representation="rpy/xyz", pinv=False, **blockargs):
+    def __init__(
+        self,
+        robot: Any,
+        representation: str = "rpy/xyz",
+        pinv: bool = False,
+        **blockargs: Any,
+    ) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
         :param representation: task-space representation, defaults to "rpy/xyz"
         :type representation: str
+        :param pinv: use a pseudo inverse of the Jacobian rather than its inverse,
+            defaults to False
+        :type pinv: bool, optional
         :param blockargs: |BlockOptions|
         :type blockargs: dict
         """
@@ -1324,10 +1532,13 @@ class Inertia_X(FunctionBlock):
         self.robot = robot
         self.representation = representation
         self.pinv = pinv
+        self.add_param("robot", when="never")  # fixes the ports
+        self.add_param("representation")
+        self.add_param("pinv")
         self.inport_names(("q",))
         self.outport_names(("M",))
 
-    def output(self, t, inports, x):
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         q = inports[0]
         Mx = self.robot.inertia_x(q, pinv=self.pinv, representation=self.representation)
         return [Mx]
@@ -1374,15 +1585,15 @@ class FDyn(ContinuousBlock):
     for the input configuration and applied joint forces.  The acceleration is
     integrated to obtain joint velocity and joint configuration.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.fdyn`
+    .. seealso:: :meth:`~roboticstoolbox.robot.Robot.Robot.fdyn`
     """
 
     nin = 1
     nout = 3
     outlabels = ("q", "qd", "qdd")
-    inlabels = "τ"
+    inlabels = ("τ",)
 
-    def __init__(self, robot, q0=None, **blockargs):
+    def __init__(self, robot: Any, q0: Any = None, **blockargs: Any) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -1399,6 +1610,8 @@ class FDyn(ContinuousBlock):
 
         self.robot = robot
         self.nstates = robot.n * 2
+        self.add_param("robot", when="never")  # fixes the ports and states
+        self.add_param("q0", when="setup")
 
         # state vector is [q qd]
 
@@ -1410,20 +1623,41 @@ class FDyn(ContinuousBlock):
         else:
             q0 = smb.getvector(q0, robot.n)
         self._x0 = np.r_[q0, np.zeros((robot.n,))]
-        self._qdd = None
+        self.reset()
 
-    def output(self, t, inports, x):
+    def reset(self) -> None:
+        # Joint acceleration cache.  output() cannot compute qdd itself, since
+        # it needs the torque input and bdsim may call output() before that
+        # input is resolved (petercorke/bdsim#81), so it returns the value from
+        # the last deriv().  Until deriv() has run, and at the start of every
+        # run, that is a zero placeholder: it must be an ndarray, never None,
+        # since bdsim checks that an output keeps the same type.
+        super().reset()
+        self._qdd = np.zeros((self.robot.n,))
+
+    @property
+    def q0(self) -> NDArray:
+        """Initial joint configuration, the first half of the initial state."""
+        return self._x0[: self.robot.n].copy()
+
+    @q0.setter
+    def q0(self, value: ArrayLike) -> None:
+        n = self.robot.n
+        self._x0 = np.r_[smb.getvector(value, n), self._x0[n:]]
+
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         n = self.robot.n
         q = x[:n]
         qd = x[n:]
-        qdd = self._qdd  # from last deriv
+        qdd = self._qdd  # cached from the last deriv(), or the zero placeholder
         return [q, qd, qdd]
 
-    def deriv(self, t, inports, x):
+    def deriv(self, t: Any, inports: Any, x: Any) -> Any:
         # return [qd qdd]
         Q = inports[0]
         n = self.robot.n
-        assert len(Q) == n, "torque vector wrong size"
+        if len(Q) != n:
+            raise ValueError("torque vector wrong size")
 
         q = x[:n]
         qd = x[n:]
@@ -1442,7 +1676,7 @@ class FDyn_X(ContinuousBlock):
     Task-space robot arm forward dynamics.
 
     :inputs: 1
-    :outputs: 3
+    :outputs: 5
     :states: 12
 
     .. list-table::
@@ -1458,38 +1692,46 @@ class FDyn_X(ContinuousBlock):
             - :math:`\mathit{\tau}`, end-effector wrench
         *   - Output
             - 0
-            - ndarray(6)
-            - :math:`\mathit{x}`, end-effector pose
+            - ndarray(n)
+            - :math:`\mathit{q}`, joint coordinates
         *   - Output
             - 1
-            - ndarray(6)
-            - :math:`\dot{\mathit{x}}`, end-effector velocity
+            - ndarray(n)
+            - :math:`\dot{\mathit{q}}`, joint velocity
         *   - Output
             - 2
             - ndarray(6)
-            - :math:`\dot{\mathit{x}}``, end-effector acceleration
+            - :math:`\mathit{x}`, end-effector pose
+        *   - Output
+            - 3
+            - ndarray(6)
+            - :math:`\dot{\mathit{x}}`, end-effector velocity
+        *   - Output
+            - 4
+            - ndarray(6)
+            - :math:`\ddot{\mathit{x}}`, end-effector acceleration
 
     Compute the manipulator arm forward dynamics in task space, the end-effector
     acceleration for the input end-effector pose and applied end-effector wrench.  The
     acceleration is integrated to obtain task-space velocity and task-space pose.
 
-    :seealso: :meth:`~roboticstoolbox.robot.Robot.Robot.fdyn_x`
+    .. seealso:: ``fdyn_x``
     """
 
     nin = 1
     nout = 5
     outlabels = ("q", "qd", "x", "xd", "xdd")
-    inlabels = "w"
+    inlabels = ("w",)
 
     def __init__(
         self,
-        robot,
-        q0=None,
-        gravcomp=False,
-        velcomp=False,
-        representation="rpy/xyz",
-        **blockargs,
-    ):
+        robot: Any,
+        q0: Any = None,
+        gravcomp: bool = False,
+        velcomp: bool = False,
+        representation: str = "rpy/xyz",
+        **blockargs: Any,
+    ) -> None:
         """
         :param robot: Robot model
         :type robot: Robot subclass
@@ -1516,6 +1758,11 @@ class FDyn_X(ContinuousBlock):
         self.gravcomp = gravcomp
         self.velcomp = velcomp
         self.representation = representation
+        self.add_param("robot", when="never")  # fixes the ports and states
+        self.add_param("q0", when="setup")
+        self.add_param("gravcomp")
+        self.add_param("velcomp")
+        self.add_param("representation")
 
         # state vector is [q qd]
 
@@ -1538,9 +1785,25 @@ class FDyn_X(ContinuousBlock):
         # doesn't have that problem: the integrator only calls it with a
         # genuinely resolved input. See petercorke/bdsim#81 for the general
         # case (stateful blocks whose output() needs a resolved input).
-        self._qdd = np.zeros((robot.n,))
+        self.reset()
 
-    def output(self, t, inports, x):
+    def reset(self) -> None:
+        # the cache is cleared at the start of every run, so a run never sees
+        # the last acceleration of the previous one
+        super().reset()
+        self._qdd = np.zeros((self.robot.n,))
+
+    @property
+    def q0(self) -> NDArray:
+        """Initial joint configuration, the first half of the initial state."""
+        return self._x0[: self.robot.n].copy()
+
+    @q0.setter
+    def q0(self, value: ArrayLike) -> None:
+        n = self.robot.n
+        self._x0 = np.r_[smb.getvector(value, n), self._x0[n:]]
+
+    def output(self, t: Any, inports: Any, x: Any) -> Any:
         n = self.robot.n
         q = x[:n]
         qd = x[n:]
@@ -1557,7 +1820,7 @@ class FDyn_X(ContinuousBlock):
 
         return [q, qd, x, xd, xdd]
 
-    def deriv(self, t, inports, x):
+    def deriv(self, t: Any, inports: Any, x: Any) -> Any:
         # return [qd qdd]
 
         # get current joint space state
@@ -1567,7 +1830,8 @@ class FDyn_X(ContinuousBlock):
 
         # compute joint forces
         w = inports[0]
-        assert len(w) == 6, "wrench vector wrong size"
+        if len(w) != 6:
+            raise ValueError("wrench vector wrong size")
         Q = self.robot.jacob0_analytical(q, representation=self.representation).T @ w
 
         if self.gravcomp or self.velcomp:

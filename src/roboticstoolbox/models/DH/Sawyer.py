@@ -3,7 +3,10 @@
 @author: Peter Corke
 """
 
+from __future__ import annotations
+
 import numpy as np
+
 from roboticstoolbox import DHRobot, RevoluteDH
 
 
@@ -28,15 +31,15 @@ class Sawyer(DHRobot):
 
     - qz, zero joint angle configuration, 'L' shaped configuration
 
-    :references:
+    .. rubric:: References
 
-        -`Layeghi, Daniel. “Dynamic and Kinematic Modelling of the Sawyer Arm ” Google Sites, 20 Nov. 2017 <https://sites.google.com/site/daniellayeghi/daily-work-and-writing/major-project-2>`_
+    -`Layeghi, Daniel. “Dynamic and Kinematic Modelling of the Sawyer Arm ” Google Sites, 20 Nov. 2017 <https://sites.google.com/site/daniellayeghi/daily-work-and-writing/major-project-2>`_
 
     .. note:: SI units of metres are used.
 
     """
 
-    def __init__(self, symbolic=False):
+    def __init__(self, symbolic: bool = False) -> None:
 
         if symbolic:
             import spatialmath.base.symbolic as sym
