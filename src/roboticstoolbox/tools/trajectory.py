@@ -30,7 +30,7 @@ class Trajectory:
     #: :func:`mstraj` only
     info: list[Any]
     #: the via points, set by :func:`mstraj` only
-    via: NDArray
+    via: Any
 
     def __init__(
         self,
@@ -734,10 +734,12 @@ class TrapezoidalProfile:
         self._T = T
 
     @overload
-    def __call__(self, t: float) -> tuple[float, float, float]: ...
+    def __call__(self, t: float) -> tuple[float, float, float]:
+        ...
 
     @overload
-    def __call__(self, t: ArrayLike) -> tuple[NDArray, NDArray, NDArray]: ...
+    def __call__(self, t: ArrayLike) -> tuple[NDArray, NDArray, NDArray]:
+        ...
 
     def __call__(self, t: Any) -> Any:
         """
@@ -1105,6 +1107,7 @@ def mstraj(
     qd0: ArrayLike | None = None,
     qdf: ArrayLike | None = None,
     verbose: bool = False,
+    segtime: Callable[[NDArray], float] | None = None,
 ) -> Trajectory:
     """
     Multi-segment multi-axis trajectory
@@ -1117,9 +1120,9 @@ def mstraj(
     :type tacc: float
     :param qdmax: maximum speed, defaults to None
     :type qdmax: array_like(n) or float, optional
-    :param tsegment: maximum time of each motion segment (seconds), defaults
-        to None
-    :type tsegment: array_like, optional
+    :param tsegment: time of each motion segment (seconds), a scalar if all
+        segments take the same time, defaults to None
+    :type tsegment: float or array_like(m), optional
     :param q0: initial coordinates, defaults to first row of viapoints
     :type q0: array_like(n), optional
     :param qd0: initial velocity, defaults to zero
@@ -1128,6 +1131,9 @@ def mstraj(
     :type qdf: array_like(n), optional
     :param verbose: print debug information, defaults to False
     :type verbose: bool, optional
+    :param segtime: function that gives the time of a segment from the
+        displacement ``dq`` of its axes, defaults to None
+    :type segtime: callable, optional
     :return: trajectory
     :rtype: :class:`Trajectory` instance
 
@@ -1143,7 +1149,7 @@ def mstraj(
     - All joints arrive at each via point at the same time, ie. the motion is
       coordinated across axes
 
-    The time of the segments can be specified in two different ways:
+    The time of the segments can be specified in three different ways:
 
     #. In terms of segment time where ``tsegment`` is an array of segment times
        which is the number of via points minus one::
@@ -1155,6 +1161,14 @@ def mstraj(
        per axis::
 
             traj = mstraj(viapoints, dt, tacc, qdmax=SPEED)
+
+    #. Computed by a function from the distance to move, ``segtime`` is called
+       with the displacement of each axis over the segment, an N-vector, and
+       returns the time for the segment in seconds::
+
+            traj = mstraj(viapoints, dt, tacc, segtime=lambda dq: np.linalg.norm(dq) / 2)
+
+    Exactly one of ``qdmax``, ``tsegment`` and ``segtime`` must be given.
 
     The returned :class:`Trajectory` has attributes:
 
@@ -1168,7 +1182,10 @@ def mstraj(
         - ``via`` the passed set of via points (excluding the initial row if
           ``q0`` is omitted)
 
-    Trajectory arrays have one row per time step and one column per axis.
+    Trajectory arrays have one row per time step and one column per axis.  The
+    first row is the initial coordinates, at time ``t=0``, and the path is first
+    order continuous: position and, if ``tacc`` is greater than zero, velocity
+    have no jumps.
 
     .. note::
 
@@ -1188,6 +1205,12 @@ def mstraj(
           the sampled acceleration is zero within each linear segment.
         - The returned trajectory also has ``arrive``, ``info`` and ``via``.
 
+    .. versionchanged:: 1.6.0
+        The first row of the trajectory is now the initial coordinates, at
+        ``t=0``.  It was the first sample after them, one time step in, so a
+        trajectory is one row longer than it was, and ``t`` is the time of each
+        row.  ``segtime`` is new, and ``tsegment`` can be a scalar.
+
     .. rubric:: References
 
     - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
@@ -1206,25 +1229,24 @@ def mstraj(
         if not viapoints.shape[1] == len(q0v):
             raise ValueError("WP and Q0 must have same number of columns")
 
-    ns, nj = viapoints.shape
-    tseg_given: NDArray | None = None if tsegment is None else getvector(tsegment)
+    ns, nj = viapoints.shape  # number of segments, number of axes
+
+    # exactly one way of finding the time of a segment
+    if sum(x is not None for x in (qdmax, tsegment, segtime)) != 1:
+        raise ValueError("exactly one of qdmax, tsegment or segtime must be given")
+
+    tseg_given: NDArray | None = None
+    if tsegment is not None:
+        if isinstance(tsegment, (int, float)):
+            # a scalar is the time of every segment
+            tseg_given = np.tile(float(tsegment), (ns,))
+        else:
+            tseg_given = getvector(tsegment)
+            if not len(tseg_given) == ns:
+                raise ValueError("Length of TSEG does not match number of viapoints")
+
     qdmax_v: NDArray | None = None
-
-    if qdmax is not None and tsegment is not None:
-        raise ValueError("cannot specify both qdmax and tsegment")
-
-    if qdmax is None:
-        if tseg_given is None:
-            raise ValueError("tsegment must be given if qdmax is not")
-
-        if not len(tseg_given) == ns:
-            raise ValueError("Length of TSEG does not match number of viapoints")
-
-    if tseg_given is None:
-        # This is unreachable, left just in case
-        if qdmax is None:  # pragma nocover
-            raise ValueError("qdmax must be given if tsegment is not")
-
+    if qdmax is not None:
         if isinstance(qdmax, (int, float)):
             # if qdmax is a scalar assume all axes have the same speed
             qdmax_v = np.tile(qdmax, (nj,))
@@ -1262,9 +1284,12 @@ def mstraj(
 
     clock: float = 0  # keep track of time
     arrive = np.zeros((ns,))  # record planned time of arrival at via points
-    q_parts = []
-    qd_parts = []
-    qdd_parts = []
+    # the trajectory starts at the initial coordinates at t=0; every blend and
+    # linear step that follows is a later sample, so a blend drops its first row,
+    # which is the last row of what came before it
+    q_parts = [q0v[np.newaxis, :]]
+    qd_parts = [qd0v[np.newaxis, :]]
+    qdd_parts = [np.zeros((1, nj))]
     infolist = []
     mstraj_info = namedtuple("mstraj_info", "slowest segtime clock")
 
@@ -1333,6 +1358,12 @@ def mstraj(
             tseg = tseg_given[seg]
             slowest = math.nan
 
+        else:
+            # the user's function gives the segment time from the distance to move
+            assert segtime is not None  # nosec B101: narrows the type for mypy
+            tseg = float(segtime(dq))
+            slowest = math.nan
+
         infolist.append(mstraj_info(slowest, tseg, clock))
 
         # log the planned arrival time
@@ -1395,6 +1426,276 @@ def mstraj(
     traj.info = infolist
     traj.via = viapoints
 
+    return traj
+
+
+class PoseTrajectory(Trajectory):
+    """
+    A trajectory of poses and their velocities, as made by :func:`cstraj`
+
+    The object has attributes:
+
+    - ``t`` the time of each pose in seconds, shape=(K,)
+    - ``T`` the poses, an :class:`~spatialmath.pose3d.SE3` instance of length K
+    - ``sd`` the spatial velocity :math:`(v, \\omega)` at each pose, shape=(K,6),
+      see :func:`cstraj`
+    - ``arrive``, ``info`` and ``via`` as for :func:`mstraj`
+
+    .. versionadded:: 1.6.0
+    """
+
+    T: SE3
+
+    def __init__(self, name: str, t: NDArray, T: SE3, sd: NDArray) -> None:
+        super().__init__(name, t, T, sd=sd, istime=True)
+        self.T = T
+
+    def __len__(self) -> int:
+        return len(self.T)
+
+    def __str__(self) -> str:
+        return f"Trajectory created by {self.name}: {len(self)} time steps of SE3"
+
+    @property
+    def q(self) -> NDArray:
+        """The poses as an array of 4x4 matrices, shape=(K,4,4)"""
+        return self.T.A
+
+
+def cstraj(
+    viapoints: SE3,
+    dt: float,
+    tacc: float | ArrayLike,
+    vmax: float | None = None,
+    wmax: float | None = None,
+    tsegment: float | ArrayLike | None = None,
+    segtime: Callable[[NDArray, float], float] | None = None,
+    qd0: ArrayLike | None = None,
+    qdf: ArrayLike | None = None,
+    verbose: bool = False,
+) -> PoseTrajectory:
+    r"""
+    Multi-segment Cartesian trajectory through a set of poses
+
+    :param viapoints: the poses to move through, the first is where the motion starts
+    :type viapoints: SE3 with m+1 poses
+    :param dt: time step
+    :type dt: float (seconds)
+    :param tacc: acceleration time (seconds)
+    :type tacc: float or array_like(m)
+    :param vmax: maximum translational speed, defaults to None
+    :type vmax: float, optional
+    :param wmax: maximum rotational speed (rad/s), defaults to None
+    :type wmax: float, optional
+    :param tsegment: time of each motion segment (seconds), a scalar if all segments
+        take the same time, defaults to None
+    :type tsegment: float or array_like(m), optional
+    :param segtime: function that gives the time of a segment from its translation
+        ``dp``, a 3-vector, and its rotation angle in radians, defaults to None
+    :type segtime: callable, optional
+    :param qd0: initial spatial velocity :math:`(v, \omega)`, defaults to zero
+    :type qd0: array_like(6), optional
+    :param qdf: final spatial velocity :math:`(v, \omega)`, defaults to zero
+    :type qdf: array_like(6), optional
+    :param verbose: print debug information, defaults to False
+    :type verbose: bool, optional
+    :return: trajectory
+    :rtype: :class:`PoseTrajectory` instance
+
+    Computes a trajectory for a rigid body moving smoothly through a set of poses.  It
+    is to :func:`mstraj` as :func:`ctraj` is to :func:`jtraj`: the motion comprises m
+    segments, each of linear translation and a constant rotation about a fixed axis
+    (a spherical linear interpolation), and blends connect the segments.  The blend
+    times and the way that segment times are found are as for :func:`mstraj`, so the
+    translation and rotation arrive together.
+
+    The time of the segments can be specified in three different ways:
+
+    #. By speed limits, both ``vmax`` and ``wmax``: the time of a segment is the greater
+       of the distance divided by ``vmax`` and the rotation angle divided by ``wmax``.
+    #. In terms of segment time, ``tsegment``, which is a scalar or one time for each
+       segment.
+    #. Computed by a function, ``segtime(dp, angle)``, that returns the time of a
+       segment from its translation ``dp`` and the rotation angle.
+
+    The returned :class:`PoseTrajectory` has the poses ``T`` and the spatial velocity
+    ``sd`` of each, one row per time step.  The first row is the first pose, at
+    ``t=0``, and the last row is the last pose.  The spatial velocity is the 6-vector
+    :math:`(v, \omega)` where :math:`v` is the velocity of the origin of the pose, and
+    :math:`\omega` is its angular velocity, both in the world frame.  This is the same
+    as the end-effector velocity of :meth:`~roboticstoolbox.robot.Robot.jacob0`.  It
+    is not a :class:`~spatialmath.twist.Twist3`, whose linear part is the velocity
+    of the point of the body that is at the world origin.
+
+    Translation and rotation are both first order continuous: position and
+    orientation have no jumps, and neither have the velocity and the angular
+    velocity, if ``tacc`` is greater than zero.
+
+    .. rubric:: How a blend is made
+
+    A blend moves from the state at its start to the state at its end, and each is an
+    orientation and an angular velocity.  There is no single axis that does this, in
+    general, since the angular velocity at each end is along the axis of a different
+    segment.  The blend is a quintic polynomial in the rotation vector :math:`\phi` of
+    the turn from the orientation at the start of the blend, :math:`R(t) = \exp(\phi(t))
+    R_0`.  The end conditions are met exactly: :math:`\dot\phi` at the start is
+    :math:`\omega`, and at the end is :math:`J(\phi)^{-1} \omega` where :math:`J` is
+    the Jacobian that maps the rate of the rotation vector to angular velocity.
+
+    .. note::
+
+        - As for :func:`mstraj`, if ``tacc`` is greater than zero the path smoothly
+          accelerates between segments, so a via pose is not actually reached.
+        - A rotation of exactly :math:`\pi` between two poses does not have a unique
+          axis, and it is not known which way it will go.
+        - The path has no acceleration data.
+
+    .. versionadded:: 1.6.0
+
+    .. seealso:: :func:`mstraj`, :func:`ctraj`
+    """
+    import spatialmath.base as smb
+
+    # a pose is (R, p), so every segment is a rotation and a translation
+    poses = list(viapoints)
+    if len(poses) < 2:
+        raise ValueError("viapoints must have at least two poses")
+    P = np.array([T.t for T in poses])
+    R = [T.R for T in poses]
+    ns = len(poses) - 1  # number of segments
+    nsamples_name = "cstraj"
+
+    # the way of finding the time of a segment, exactly one of three
+    by_speed = vmax is not None or wmax is not None
+    if by_speed and (vmax is None or wmax is None):
+        raise ValueError("vmax and wmax must both be given")
+    if sum([by_speed, tsegment is not None, segtime is not None]) != 1:
+        raise ValueError(
+            "exactly one of vmax with wmax, tsegment or segtime must be given"
+        )
+
+    tseg_given: NDArray | None = None
+    if tsegment is not None:
+        if isinstance(tsegment, (int, float)):
+            tseg_given = np.tile(float(tsegment), (ns,))
+        else:
+            tseg_given = getvector(tsegment)
+            if not len(tseg_given) == ns:
+                raise ValueError("Length of TSEG does not match number of segments")
+
+    Tacc: NDArray
+    if isinstance(tacc, (int, float)):
+        Tacc = np.tile(tacc, (ns,))
+    else:
+        Tacc = getvector(tacc)
+        if not len(Tacc) == ns:
+            raise ValueError("Tacc is wrong size")
+
+    qd0v = np.zeros(6) if qd0 is None else getvector(qd0, 6)
+    qdfv = np.zeros(6) if qdf is None else getvector(qdf, 6)
+
+    def mrange(start: float, stop: float, step: float) -> NDArray:
+        """Like MATLAB start:step:stop, which includes the final value"""
+        return np.arange(round(start / step), round(stop / step) + 1) * step
+
+    def blend_times(seg: int) -> tuple[float, float]:
+        """The blend time at the start of a segment, and half of the blend time"""
+        tacc_seg = math.ceil(Tacc[seg] / dt) * dt
+        tacc2 = math.ceil(tacc_seg / 2 / dt) * dt
+        return (tacc2 if seg == 0 else tacc_seg), tacc2
+
+    # the rotation of each segment as a rotation vector, in the frame of its start
+    phi = [smb.trlog(R[k].T @ R[k + 1], twist=True) for k in range(ns)]
+    angle = [float(np.linalg.norm(p)) for p in phi]
+
+    # the time of each segment
+    tsegs = np.zeros(ns)
+    for k in range(ns):
+        dp = P[k + 1] - P[k]
+        if tseg_given is not None:
+            tsegs[k] = tseg_given[k]
+        elif segtime is not None:
+            tsegs[k] = float(segtime(dp, angle[k]))
+        else:
+            assert vmax is not None and wmax is not None  # nosec B101
+            taccx, _ = blend_times(k)
+            tl = max(np.linalg.norm(dp) / vmax, angle[k] / wmax)
+            tl = math.ceil(tl / dt) * dt
+            tsegs[k] = max(taccx + tl, 2 * math.ceil(Tacc[k] / dt) * dt)
+
+    # translation is a multi-segment trajectory of the origin
+    pos = mstraj(
+        P[1:],
+        dt,
+        tacc,
+        tsegment=tsegs,
+        q0=P[0],
+        qd0=qd0v[:3],
+        qdf=qdfv[:3],
+        verbose=verbose,
+    )
+
+    def exp(v: NDArray) -> NDArray:
+        return smb.trexp(v)
+
+    def jac(v: NDArray) -> NDArray:
+        """Maps the rate of a rotation vector to angular velocity, in the world frame"""
+        return smb.exp2jac(v) if np.linalg.norm(v) > 1e-12 else np.eye(3)
+
+    def blend(
+        Ra: NDArray, wa: NDArray, Rb: NDArray, wb: NDArray, duration: float
+    ) -> tuple[list[NDArray], list[NDArray]]:
+        """Orientation and angular velocity of a blend from state a to state b,
+        without the first sample, which is the end of what came before"""
+        times = mrange(0, duration, dt)
+        Phi = smb.trlog(Rb @ Ra.T, twist=True)  # turn from a to b, in the world frame
+        phid_b = np.linalg.solve(jac(Phi), wb)
+        poly = jtraj(np.zeros(3), Phi, times, qd0=wa, qd1=phid_b)
+        Rs = [exp(f) @ Ra for f in poly.q[1:]]
+        ws = [jac(f) @ fd for f, fd in zip(poly.q[1:], poly.qd[1:])]
+        return Rs, ws
+
+    Rs_out: list[NDArray] = [R[0]]
+    ws_out: list[NDArray] = [qd0v[3:]]
+    R_cur, w_cur = R[0], qd0v[3:]
+
+    for k in range(ns):
+        taccx, tacc2 = blend_times(k)
+        tseg = tsegs[k]
+        # the segment is a turn of phi[k] about an axis fixed in the world, from R[k]
+        w_line = R[k] @ phi[k] / tseg
+
+        if taccx > 0:
+            R_end = R[k] @ exp(phi[k] * tacc2 / tseg)  # on the line, tacc/2 after R[k]
+            Rb, wb = blend(R_cur, w_cur, R_end, w_line, taccx)
+            Rs_out += Rb
+            ws_out += wb
+            R_cur = Rs_out[-1]
+
+        for t in mrange(tacc2 + dt, tseg - tacc2, dt):
+            R_cur = R[k] @ exp(phi[k] * t / tseg)
+            Rs_out.append(R_cur)
+            ws_out.append(w_line)
+        w_cur = w_line
+
+    # the final blend ends exactly at the last pose
+    _, tacc2 = blend_times(ns - 1)
+    if tacc2 > 0:
+        Rb, wb = blend(R_cur, w_cur, R[-1], qdfv[3:], tacc2)
+        Rs_out += Rb
+        ws_out += wb
+
+    if not len(Rs_out) == len(pos.t):  # pragma nocover
+        raise RuntimeError(
+            f"{nsamples_name}: orientation has {len(Rs_out)} samples and "
+            f"translation {len(pos.t)}"
+        )
+
+    T = SE3([SE3.Rt(Rk, pk, check=False) for Rk, pk in zip(Rs_out, pos.q)], check=False)
+    traj = PoseTrajectory("cstraj", pos.t, T, np.hstack([pos.qd, np.array(ws_out)]))
+    traj.arrive = pos.arrive
+    traj.info = pos.info
+    traj.via = viapoints
     return traj
 
 

@@ -52,6 +52,8 @@ __all__ = [
     "xplot",
     "mtraj",
     "mstraj",
+    "cstraj",
+    "PoseTrajectory",
     "jsingu",
     "jacobian_numerical",
     "hessian_numerical",
