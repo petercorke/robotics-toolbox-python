@@ -367,7 +367,7 @@ rtb.models.catalog(mtype="URDF", sorton="name")
 
 ### Run some examples
 
-The [`notebooks`](https://github.com/petercorke/robotics-toolbox-python/tree/main/notebooks) folder contains some tutorial Jupyter notebooks which you can browse on GitHub. Additionally, have a look in the [`examples`](https://github.com/petercorke/robotics-toolbox-python/tree/main/roboticstoolbox/examples) folder for many ready to run examples.
+The [`notebooks`](https://github.com/petercorke/robotics-toolbox-python/tree/main/docs/notebooks) folder contains some tutorial Jupyter notebooks which you can browse on GitHub. Additionally, have a look in the [`examples`](https://github.com/petercorke/robotics-toolbox-python/tree/main/examples) folder for many ready to run examples.
 
 <br>
 
