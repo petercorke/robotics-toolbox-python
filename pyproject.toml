@@ -19,7 +19,7 @@ dependencies = [
     "scipy",
     "matplotlib",
     "ansitable",
-    "rtb-data>=2.0",
+    "rtb-data>=2.0.1",
     "progress",
     "typing_extensions",
     "colored>2.0.0",
