@@ -54,7 +54,7 @@ CASES = {
     ),
     # the start is given, it is not the first via point
     "q0_given": dict(
-        viapoints=VIA[1:], dt=0.1, tacc=0.3, qdmax=[2, 2, 2], q0=[-1, 1, 0]
+        viapoints=VIA[1:], dt=0.05, tacc=0.3, qdmax=[2, 2, 2], q0=[-1, 1, 0]
     ),
 }
 
@@ -167,6 +167,102 @@ def test_the_segments_arrive_in_order(name):
     )
 
 
+# --- the path starts at the start and is first order continuous --------------------
+
+
+def start_of(name):
+    kw = CASES[name]
+    return np.asarray(kw["q0"] if "q0" in kw else kw["viapoints"][0], dtype=float)
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_the_first_row_is_the_start_at_time_zero(name):
+    traj = run(name)
+
+    assert traj.t[0] == 0
+    nt.assert_allclose(traj.q[0], start_of(name), atol=1e-12)
+    nt.assert_allclose(traj.qd[0], CASES[name].get("qd0", np.zeros(3)), atol=1e-12)
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_the_motion_reaches_each_via_point_at_its_arrival_time(name):
+    traj = run(name)
+    dt = CASES[name]["dt"]
+    via = np.asarray(CASES[name]["viapoints"])
+    via = via if "q0" in CASES[name] else via[1:]
+
+    if CASES[name]["tacc"] == 0:
+        # without blends the path passes through the via points at the planned times
+        for t, point in zip(traj.arrive, via):
+            nt.assert_allclose(traj.q[round(t / dt)], point, atol=1e-9)
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_the_path_has_no_jumps_in_position(name):
+    traj = run(name)
+    dt = CASES[name]["dt"]
+
+    # a step is never more than the greatest velocity of the two samples it joins
+    step = np.abs(np.diff(traj.q, axis=0))
+    greatest = np.maximum(np.abs(traj.qd[1:]), np.abs(traj.qd[:-1]))
+    assert np.all(
+        step <= greatest * dt + 0.25 * np.abs(traj.qdd).max() * dt**2 + 1e-9
+    )
+
+
+@pytest.mark.parametrize("name", [n for n in CASES if CASES[n]["tacc"] != 0])
+def test_the_path_has_no_jumps_in_velocity(name):
+    traj = run(name)
+    dt = CASES[name]["dt"]
+
+    # a step in velocity is never more than the acceleration times the time step.  Not
+    # the first step: the first blend has only a few samples, and the acceleration
+    # between the start and the first sample is more than any of the samples show
+    jump = np.abs(np.diff(traj.qd, axis=0))[1:]
+    assert np.all(jump <= 1.5 * np.abs(traj.qdd).max() * dt + 1e-9)
+
+
+# --- the ways of giving the time of a segment ---------------------------------------
+
+
+def test_a_scalar_segment_time_is_the_time_of_every_segment():
+    via = np.array([[0.0, 0.0], [1.0, 2.0], [3.0, 0.0]])
+
+    scalar = mstraj(via, dt=0.1, tacc=0.2, tsegment=2.0)
+    listed = mstraj(via, dt=0.1, tacc=0.2, tsegment=[2.0, 2.0])
+
+    nt.assert_array_equal(scalar.q, listed.q)
+
+
+def test_a_function_can_give_the_segment_time():
+    via = np.array([[0.0, 0.0], [3.0, 4.0], [3.0, 0.0]])
+
+    # a time of the distance divided by 2.5 units per second
+    by_function = mstraj(
+        via, dt=0.1, tacc=0.2, segtime=lambda dq: np.linalg.norm(dq) / 2.5
+    )
+    by_list = mstraj(via, dt=0.1, tacc=0.2, tsegment=[2.0, 1.6])
+
+    nt.assert_allclose(by_function.q, by_list.q)
+    assert [i.segtime for i in by_function.info[:2]] == pytest.approx([2.0, 1.6])
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(),
+        dict(qdmax=1, tsegment=[1, 1]),
+        dict(qdmax=1, segtime=lambda dq: 1.0),
+        dict(tsegment=[1, 1], segtime=lambda dq: 1.0),
+    ],
+)
+def test_exactly_one_of_qdmax_tsegment_and_segtime_is_needed(options):
+    via = np.array([[0.0, 0.0], [1.0, 2.0], [3.0, 0.0]])
+
+    with pytest.raises(ValueError, match="exactly one"):
+        mstraj(via, dt=0.1, tacc=0.2, **options)
+
+
 # --- the MATLAB Toolbox -------------------------------------------------------
 
 
@@ -175,6 +271,7 @@ def test_a_motion_without_blends_agrees_with_the_matlab_toolbox():
     #   via = [0 0; 1 2; 3 0]; mstraj(via(2:end,:), [], [1 2], via(1,:), 0.1, 0)
     # which has 30 rows that start at [0.1 0.2], one time step after the start.  The
     # first segment takes 1 s and goes to [1 2], the second takes 2 s to [3 0].
+    # The Python version has the start as well, as its first row.
     via = np.array([[0.0, 0.0], [1.0, 2.0], [3.0, 0.0]])
 
     traj = mstraj(via, dt=0.1, tacc=0, tsegment=[1.0, 2.0])
@@ -183,5 +280,6 @@ def test_a_motion_without_blends_agrees_with_the_matlab_toolbox():
     first = k * 0.1 * np.array([1.0, 2.0])
     k = np.arange(1, 21)[:, None]
     second = np.array([1.0, 2.0]) + k * 0.1 * np.array([1.0, -1.0])
-    nt.assert_allclose(traj.q, np.vstack([first, second]), atol=1e-12)
-    assert traj.q.shape == (30, 2)
+    nt.assert_allclose(traj.q[0], via[0], atol=1e-12)
+    nt.assert_allclose(traj.q[1:], np.vstack([first, second]), atol=1e-12)
+    assert traj.q.shape == (31, 2)
