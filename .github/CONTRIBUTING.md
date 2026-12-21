@@ -41,7 +41,7 @@ commits rebased into it, instead of being added to yours.
 - Any code change should be covered by tests and must not break existing ones. Tests live in `tests/`. Install the dev dependencies with `pip install -e '.[dev]'` (add `,docs` too if you're touching documentation), then run:
 
   ```
-  pytest tests/ --ignore=tests/test_blocks.py --timeout=50 --timeout_method=thread -q
+  pytest tests/ -m "not slow" --timeout=50 --timeout_method=thread -q
   ```
 
 - Name branches `type/short-description`, with the same types as the PR title (`fix/`, `feat/`, `docs/`, `chore/`, `refactor/`, `test/`).
