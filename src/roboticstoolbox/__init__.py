@@ -57,6 +57,7 @@ __all__ = [
     "jsingu",
     "jacobian_numerical",
     "hessian_numerical",
+    "CodeGenerator",
     "rtb_load_data",
     "rtb_load_matfile",
     "rtb_load_jsonfile",
