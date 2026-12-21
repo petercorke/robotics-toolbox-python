@@ -253,6 +253,19 @@ class TestRangeBearingSensor(unittest.TestCase):
         z, id = sensor.reading()
         nt.assert_allclose(z, sensor.h(self.robot.x, id))
 
+    def test_default_failure_schedules_are_independent(self) -> None:
+        first = RangeBearingSensor(self.robot, self.map)
+        second = RangeBearingSensor(self.robot, self.map)
+        self.assertIsNot(first._fail, second._fail)
+        first._fail.append((1, 2))
+        self.assertEqual(first.reading(), (None, None))
+        self.assertIsNotNone(second.reading()[0])
+
+    def test_explicit_failure_interval(self) -> None:
+        sensor = RangeBearingSensor(self.robot, self.map, fail=[(1, 2)])
+        self.assertEqual(sensor.reading(), (None, None))
+        self.assertIsNotNone(sensor.reading()[0])
+
     def test_range_limit(self) -> None:
         sensor = RangeBearingSensor(self.robot, self.map, range=3)
         for id in range(5):
