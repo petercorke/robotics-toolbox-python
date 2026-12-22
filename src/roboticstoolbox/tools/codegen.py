@@ -106,6 +106,20 @@ def _import_sympy() -> Any:
     return sympy
 
 
+def _unit(n: int, *ones: int) -> NDArray:
+    """
+    A vector of n SymPy integers, 1 at the indices ``ones`` and 0 elsewhere
+
+    Integers and not floats, so that RNE gives exact 0 and 1 coefficients when it
+    teases the terms apart.
+    """
+    sp = _import_sympy()
+    vector = np.array([sp.S.Zero] * n, dtype=object)
+    for i in ones:
+        vector[i] = sp.S.One
+    return vector
+
+
 def _exact_angle(value: Any) -> Any:
     """An angle that is a multiple of pi/12 as an exact SymPy number, else None"""
     sp = _import_sympy()
@@ -274,7 +288,7 @@ class CodeGenerator:
         zero joint velocity and acceleration.
         """
         if "gravload" not in self._terms:
-            z = np.zeros(self.n)
+            z = _unit(self.n)
             self._terms["gravload"] = self._rne(z, z)
         return self._terms["gravload"]
 
@@ -293,10 +307,8 @@ class CodeGenerator:
         if "inertia" not in self._terms:
             sp = _import_sympy()
             n = self.n
-            z = np.zeros(n)
-            columns = [
-                self._rne(z, np.eye(n)[j], gravity=np.zeros(3)) for j in range(n)
-            ]
+            z = _unit(n)
+            columns = [self._rne(z, _unit(n, j), gravity=_unit(3)) for j in range(n)]
             self._terms["inertia"] = sp.Matrix.hstack(*columns)
         return self._terms["inertia"]
 
@@ -316,12 +328,13 @@ class CodeGenerator:
         if "coriolis" not in self._terms:
             sp = _import_sympy()
             n = self.n
-            z = np.zeros(n)
-            g0 = np.zeros(3)
+            z = _unit(n)
+            g0 = _unit(3)
             qd = self.qd
+            half = sp.Rational(1, 2)
 
             # torque due to a unit velocity of joint i alone: the qd_i^2 terms
-            Csq = [self._rne(np.eye(n)[i], z, gravity=g0) for i in range(n)]
+            Csq = [self._rne(_unit(n, i), z, gravity=g0) for i in range(n)]
 
             # the terms of each element of C, summed once at the end because
             # adding to an element again and again is slow for big expressions
@@ -330,12 +343,10 @@ class CodeGenerator:
                 for j in range(i + 1, n):
                     # torque due to unit velocity of joints i and j, less the
                     # squared terms, is the coefficient of qd_i qd_j
-                    QD = np.zeros(n)
-                    QD[i] = QD[j] = 1
-                    tau = self._rne(QD, z, gravity=g0) - Csq[i] - Csq[j]
+                    tau = self._rne(_unit(n, i, j), z, gravity=g0) - Csq[i] - Csq[j]
                     for k in range(n):
-                        terms[k][j].append(tau[k] * qd[i] / 2)
-                        terms[k][i].append(tau[k] * qd[j] / 2)
+                        terms[k][j].append(half * tau[k] * qd[i])
+                        terms[k][i].append(half * tau[k] * qd[j])
             for i in range(n):
                 for k in range(n):
                     terms[k][i].append(Csq[i][k] * qd[i])
