@@ -624,6 +624,62 @@ class TestRNERotatedBaseFallback(unittest.TestCase):
     def test_other_pose(self):
         self._compare([1.2, -0.7], self.z, self.z)
 
+    def test_accel_only(self):
+        self._compare([0.3, 0.4], self.z, np.ones(2))
+
+    def test_vel_only(self):
+        self._compare([0.3, 0.4], np.ones(2), self.z)
+
+    def test_vel_and_accel(self):
+        self._compare([0.3, 0.4], np.ones(2), np.ones(2))
+
+    def test_no_gravity(self):
+        self._compare([0.3, 0.4], np.ones(2), np.ones(2), gravity=[0, 0, 0])
+
+    def test_unit_accelerations(self):
+        """Each unit joint acceleration with no gravity, which is a column of M."""
+        for j in range(2):
+            self._compare([0.3, 0.4], self.z, np.eye(2)[j], gravity=[0, 0, 0])
+
+    def test_batched_unit_accelerations(self):
+        """The call that inertia() makes: n copies of q, and qdd = eye(n)."""
+        q = np.tile([0.3, 0.4], (2, 1))
+        c = self.robot.rne(q, np.zeros((2, 2)), np.eye(2), gravity=[0, 0, 0])
+        py = self.robot.rne_python(q, np.zeros((2, 2)), np.eye(2), gravity=[0, 0, 0])
+        nt.assert_array_almost_equal(c, py, decimal=4)
+
+
+@unittest.skipUnless(_FRNE_C_AVAILABLE, _NO_FRNE_C)
+class TestInertiaCoriolisMatchRNEPython(unittest.TestCase):
+    """inertia() and coriolis() (C path) agree with rne_python on Puma560 and TwoLink.
+
+    Guards against a stale or wrong compiled frne, which gave
+    ``inertia() = [[0.25, 0], [0, 0]]`` for TwoLink while every Puma560 test passed.
+    """
+
+    def _check(self, robot, q, qd):
+        n = robot.n
+        z = np.zeros(n)
+        M = np.column_stack(
+            [robot.rne_python(q, z, e, gravity=[0, 0, 0]) for e in np.eye(n)]
+        )
+        nt.assert_array_almost_equal(robot.inertia(q), M, decimal=4)
+        nt.assert_array_almost_equal(robot.inertia(q), robot.inertia(q).T, decimal=9)
+        # coriolis() has no friction in it, but rne_python() adds friction at qd != 0
+        frictionless = robot.nofriction(coulomb=True, viscous=True)
+        nt.assert_array_almost_equal(
+            robot.coriolis(q, qd) @ qd,
+            frictionless.rne_python(q, qd, z, gravity=[0, 0, 0]),
+            decimal=4,
+        )
+
+    def test_puma560(self):
+        puma = _puma()
+        self._check(puma, puma.qn, 0.5 * np.ones(6))
+
+    def test_twolink(self):
+        self._check(_twolink(), np.array([0.3, 0.4]), np.array([0.5, -0.2]))
+
 
 class TestRNERotatedBaseReference(unittest.TestCase):
     """rne() on TwoLink (rotated base) against hardcoded reference values.
