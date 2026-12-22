@@ -33,6 +33,12 @@ contributed by Joern Malzahn in 2012.
   joint velocity, and the viscous friction of a joint is its own term.
 - The inertial parameters, and the gravity vector, are those of the robot when the
   generator is created.  They become constants in the generated code.
+- A twist, joint offset or fixed joint angle that is a multiple of
+  :math:`\\pi/12`, such as the :math:`\\pm\\pi/2` twists of most arms, is made exact
+  before the terms are derived, so that :math:`\\cos(\\pi/2)` is 0 and not
+  :math:`6 \\times 10^{-17}`.
+- Any coefficient still smaller than ``prune`` times the largest coefficient of its
+  expression is removed.
 - The expressions are not simplified, which for a six-axis robot takes a very long
   time.  Common subexpressions are found and computed once instead, so the code is
   compact.
@@ -48,11 +54,20 @@ contributed by Joern Malzahn in 2012.
 
 from __future__ import annotations
 
+import ctypes
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+
+from roboticstoolbox.tools.types import ArrayLike, NDArray
 
 if TYPE_CHECKING:  # pragma: no cover
     from roboticstoolbox.robot.DHRobot import DHRobot
@@ -91,6 +106,82 @@ def _import_sympy() -> Any:
     return sympy
 
 
+def _exact_angle(value: Any) -> Any:
+    """An angle that is a multiple of pi/12 as an exact SymPy number, else None"""
+    sp = _import_sympy()
+    if isinstance(value, sp.Basic) or not isinstance(
+        value, (int, float, np.integer, np.floating)
+    ):
+        return None
+    angle = float(value)
+    ratio = Fraction(angle / np.pi).limit_denominator(12)
+    if abs(float(ratio) * np.pi - angle) > 1e-12:
+        return None
+    return sp.pi * sp.Rational(ratio.numerator, ratio.denominator)
+
+
+def _exact_angles(robot: Any) -> None:
+    """Replace the numerical angles of the links by exact values, in place"""
+    for link in robot.links:
+        names = ["alpha", "offset"] + (["theta"] if link.isprismatic else [])
+        for name in names:
+            exact = _exact_angle(getattr(link, name))
+            if exact is not None:
+                setattr(link, name, exact)
+
+
+def _prune(expr: Any, threshold: float) -> Any:
+    """
+    Remove the terms whose coefficient is tiny compared with the largest
+
+    A product, or a constant, whose numerical coefficient is smaller in magnitude than
+    ``threshold`` times the largest coefficient anywhere in ``expr`` becomes zero.  A
+    shared subexpression is visited once, so this is fast for the big unexpanded
+    expressions of RNE.
+    """
+    sp = _import_sympy()
+    biggest = 0.0
+    seen: set[Any] = set()
+    stack = [expr]
+    while stack:
+        e = stack.pop()
+        if e in seen:
+            continue
+        seen.add(e)
+        if e.is_Float or e.is_Mul:
+            coefficient = e.as_coeff_Mul()[0]
+            if coefficient.is_Number:
+                biggest = max(biggest, abs(float(coefficient)))
+        stack.extend(e.args)
+    cut = threshold * biggest
+    if cut == 0:
+        return expr
+
+    done: dict[Any, Any] = {}
+
+    def walk(e: Any) -> Any:
+        if e in done:
+            return done[e]
+        if e.is_Float:
+            result = sp.S.Zero if abs(e) < cut else e
+        elif e.is_Atom:
+            result = e
+        else:
+            coefficient = e.as_coeff_Mul()[0] if e.is_Mul else None
+            if (
+                coefficient is not None
+                and coefficient.is_Float
+                and abs(coefficient) < cut
+            ):
+                result = sp.S.Zero
+            else:
+                result = e.func(*[walk(a) for a in e.args])
+        done[e] = result
+        return result
+
+    return walk(expr)
+
+
 class CodeGenerator:
     """
     Generate code for the dynamic terms of a manipulator
@@ -98,11 +189,13 @@ class CodeGenerator:
     :param robot: robot with dynamic parameters, described by DH parameters
     :param name: base name for the generated files, and the namespace or module of
         the generated functions, defaults to a name made from the robot's name
+    :param prune: remove any coefficient smaller than this times the largest
+        coefficient of its expression; 0 or None keeps every term
     :raises TypeError: if ``robot`` is not a ``DHRobot``
     :raises ValueError: if ``robot`` has no dynamic parameters
 
-    The terms are computed symbolically when first asked for, which can take a few
-    minutes for a six-axis robot, and are then kept.
+    The terms are computed symbolically when first asked for, which takes about 10
+    seconds for a six-axis robot such as the Puma 560, and are then kept.
 
     .. rubric:: Examples
 
@@ -114,17 +207,22 @@ class CodeGenerator:
         >>> cg.gravload()
         >>> print(cg.code("gravload", "c"))
 
-    To write all the terms to files
+    To write all the terms to files, or to compile them and call them from Python
 
     .. code-block:: python
 
-        cg = rtb.CodeGenerator(rtb.models.DH.Puma560())
-        cg.generate("build", lang="rust")  # writes build/puma560.rs
+        puma = rtb.models.DH.Puma560()
+        cg = rtb.CodeGenerator(puma)
+        cg.generate("build", lang="rust")  # writes build/puma_560.rs
+        fast = cg.compile()  # builds the C code and loads it
+        fast.inertia(puma.qn)
 
     .. seealso:: :meth:`~roboticstoolbox.robot.DHRobot.DHRobot.rne_python`
     """
 
-    def __init__(self, robot: DHRobot, name: str | None = None):
+    def __init__(
+        self, robot: DHRobot, name: str | None = None, prune: float | None = 1e-12
+    ):
         from roboticstoolbox.robot.DHRobot import DHRobot
 
         if not isinstance(robot, DHRobot):
@@ -136,6 +234,9 @@ class CodeGenerator:
         # friction is not part of M, C or g
         self.robot = robot.nofriction(coulomb=True, viscous=True)
         self.robot_name = robot.name
+        # exact twists and offsets, so cos(pi/2) is 0 and not 6e-17
+        _exact_angles(self.robot)
+        self.prune = prune
         self.n = robot.n
         if name is None:
             name = re.sub(r"\W+", "_", robot.name).strip("_").lower() or "robot"
@@ -342,6 +443,105 @@ class CodeGenerator:
             files.append(file)
         return files
 
+    def compile(
+        self,
+        path: str | Path | None = None,
+        terms: tuple[str, ...] | list[str] | None = None,
+        cc: str | None = None,
+        flags: tuple[str, ...] | list[str] = ("-O2",),
+    ) -> SimpleNamespace:
+        """
+        Compile the C code and load it as Python functions
+
+        :param path: folder for the C files and the shared library, defaults to a new
+            temporary folder
+        :param terms: the terms to compile, defaults to all of them
+        :param cc: the C compiler, defaults to ``cc``, ``gcc`` or ``clang``, whichever
+            is found first
+        :param flags: extra options for the compiler
+        :returns: one function for each term, and ``library``, the path of the shared
+            library
+        :raises RuntimeError: if there is no C compiler, or the code does not compile
+
+        This is the Python counterpart of the MEX files that the MATLAB version
+        builds.  Each function takes NumPy arrays of length n and returns a NumPy
+        array, (n,n) for ``inertia`` and ``coriolis`` and (n,) for ``gravload`` and
+        ``invdyn``, computed by the compiled code.
+
+        .. rubric:: Examples
+
+        .. code-block:: python
+
+            >>> cg = rtb.CodeGenerator(rtb.models.DH.TwoLink())
+            >>> fast = cg.compile()
+            >>> fast.inertia([0.1, 0.2])
+
+        .. rubric:: Notes
+
+        - It needs a C compiler that takes the gcc-style options ``-shared -fPIC``,
+          such as gcc or clang; MSVC is not supported.
+        """
+        if terms is None:
+            terms = tuple(_TERMS)
+        compiler = (
+            cc or shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        )
+        if compiler is None:
+            raise RuntimeError("no C compiler found: install gcc or clang, or pass cc=")
+
+        folder = (
+            Path(path) if path is not None else Path(tempfile.mkdtemp(prefix="rtb_"))
+        )
+        _, source = self.generate(folder, lang="c", terms=terms)
+        suffix = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
+        library = folder / f"lib{self.name}{suffix}"
+        command = [
+            compiler,
+            "-shared",
+            "-fPIC",
+            *flags,
+            "-o",
+            str(library),
+            str(source),
+        ]
+        if sys.platform != "win32":
+            command.append("-lm")
+        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(f"compiling {source} failed:\n{result.stderr}")
+
+        dll = ctypes.CDLL(str(library))
+        n = self.n
+        pointer = ctypes.POINTER(ctypes.c_double)
+
+        def wrap(term: str) -> Any:
+            function = getattr(dll, f"{self.name}_{term}")
+            nargs = len(_TERMS[term])
+            function.argtypes = [pointer] * (nargs + 1)
+            function.restype = None
+            shape = (n, n) if term in ("inertia", "coriolis") else (n,)
+
+            def call(*args: ArrayLike) -> NDArray:
+                if len(args) != nargs:
+                    raise TypeError(
+                        f"{term}() takes {nargs} arguments, got {len(args)}"
+                    )
+                arrays = [np.ascontiguousarray(a, dtype=float).ravel() for a in args]
+                if any(a.size != n for a in arrays):
+                    raise ValueError(f"each argument must have {n} elements")
+                out = np.zeros(shape)
+                function(
+                    *[a.ctypes.data_as(pointer) for a in arrays],
+                    out.ctypes.data_as(pointer),
+                )
+                return out
+
+            call.__name__ = term
+            call.__doc__ = _DESCRIPTIONS[term] + ", compiled"
+            return call
+
+        return SimpleNamespace(library=library, **{term: wrap(term) for term in terms})
+
 
 def _rust_printer() -> Any:
     """
@@ -439,9 +639,11 @@ class _Writer:
 
         # common subexpressions, found once for all the languages
         if term not in cg._cse:
-            cg._cse[term] = sp.cse(
-                getattr(cg, term)(), symbols=sp.numbered_symbols("x")
-            )
+            expr = getattr(cg, term)()
+            if cg.prune:
+                threshold = cg.prune
+                expr = expr.applyfunc(lambda e: _prune(e, threshold))
+            cg._cse[term] = sp.cse(expr, symbols=sp.numbered_symbols("x"))
         replacements, (reduced,) = cg._cse[term]
         used: set[Any] = set()
         for _, e in replacements:

@@ -7,6 +7,7 @@ coriolis, gravload and rne, in every language that can be compiled or run here.
 
 import ctypes
 import importlib.util
+import re
 import shutil
 import subprocess
 
@@ -195,12 +196,28 @@ def _run_rust(cg, tmp_path, states):
     return _parse(out.stdout, n, states)
 
 
+def _run_compiled(cg, tmp_path, states):
+    if not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
+        pytest.skip("no C compiler")
+    fast = cg.compile(tmp_path)
+    return [
+        {
+            "inertia": fast.inertia(q),
+            "coriolis": fast.coriolis(q, qd),
+            "gravload": fast.gravload(q),
+            "invdyn": fast.invdyn(q, qd, qdd),
+        }
+        for q, qd, qdd in states
+    ]
+
+
 RUNNERS = {
     "symbolic": _run_symbolic,
     "python": _run_python,
     "c": _run_c,
     "cpp": _run_cpp,
     "rust": _run_rust,
+    "compiled": _run_compiled,
 }
 
 
@@ -343,3 +360,59 @@ def test_a_robot_without_dynamics_is_an_error():
 def test_an_invalid_name_is_an_error():
     with pytest.raises(ValueError, match="not a valid identifier"):
         CodeGenerator(rtb.models.DH.TwoLink(), name="my arm")
+
+
+def test_twists_and_offsets_that_are_multiples_of_pi_become_exact():
+    from roboticstoolbox.tools.codegen import _exact_angle
+
+    assert _exact_angle(np.pi / 2) == sympy.pi / 2
+    assert _exact_angle(-np.pi) == -sympy.pi
+    assert _exact_angle(0.0) == 0
+    assert _exact_angle(0.3) is None
+
+    puma = rtb.models.DH.Puma560()
+    cg = CodeGenerator(rtb.DHRobot(puma.links[:3], gravity=puma.gravity))
+    assert [link.alpha for link in cg.robot.links] == [sympy.pi / 2, 0, -sympy.pi / 2]
+    # and the robot passed in keeps its numbers
+    assert isinstance(puma.links[0].alpha, float)
+
+
+def test_the_generated_code_has_no_tiny_constants(puma3):
+    # #1090 review: cos(pi/2) as 6e-17 left terms like 1e-17 to 1e-50 in the code
+    for term in ("inertia", "coriolis", "gravload", "invdyn"):
+        exponents = re.findall(r"\de-(\d+)", puma3.code(term, "c"))
+        assert all(int(e) < 12 for e in exponents), (term, exponents)
+
+
+def test_prune_removes_coefficients_tiny_compared_with_the_largest():
+    from roboticstoolbox.tools.codegen import _prune
+
+    x, y = sympy.symbols("x y", real=True)
+    expr = 2.5 * sympy.cos(x) + 3e-17 * y * sympy.sin(x) + 1e-40
+    assert _prune(expr, 1e-12) == 2.5 * sympy.cos(x)
+    assert _prune(expr, 0) == expr
+    # a small coefficient that is not tiny compared with the largest stays
+    assert _prune(2.5 * x + 1e-6 * y, 1e-12) == 2.5 * x + 1e-6 * y
+
+
+def test_prune_none_keeps_every_term():
+    cg = CodeGenerator(rtb.models.DH.TwoLink(), prune=None)
+    assert cg.prune is None
+    assert "def gravload(q):" in cg.code("gravload", "python")
+
+
+def test_compile_checks_its_arguments(twolink, tmp_path):
+    if not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
+        pytest.skip("no C compiler")
+    fast = twolink.compile(tmp_path, terms=["gravload"])
+    assert fast.library.exists()
+    assert not hasattr(fast, "inertia")
+    with pytest.raises(ValueError, match="2 elements"):
+        fast.gravload([0.1, 0.2, 0.3])
+    with pytest.raises(TypeError, match="takes 1 arguments"):
+        fast.gravload([0.1, 0.2], [0.3, 0.4])
+
+
+def test_a_failed_compile_is_an_error(twolink, tmp_path):
+    with pytest.raises(RuntimeError, match="compiling"):
+        twolink.compile(tmp_path, cc="false")

@@ -11,7 +11,19 @@ The dynamic terms of a manipulator, the inertia matrix :math:`\mathbf{M}(\mathbf
 
 The terms are computed in the same way as the Toolbox's numerical ``inertia``, ``coriolis`` and ``gravload``, so they agree to within rounding.  Joint friction is left out, and the inertial parameters and the gravity vector become constants in the code.  This follows the ``@CodeGenerator`` class of the MATLAB version of the Toolbox.
 
-SymPy is needed, ``pip install roboticstoolbox-python[ik]``.  For a six-axis robot the terms take a few minutes to compute, most of it for the Coriolis matrix.
+Twists and joint offsets that are multiples of :math:`\pi/12`, such as :math:`\pm\pi/2`, are made exact first, so that no terms like :math:`\cos(\pi/2) = 6 \times 10^{-17}` reach the code, and any coefficient smaller than ``prune`` (default :math:`10^{-12}`) times the largest one in its expression is removed.
+
+``compile()`` builds the C code into a shared library with gcc or clang and returns Python functions that call it, like the MEX files of the MATLAB version.
+
+.. code-block:: python
+
+    cg = rtb.CodeGenerator(rtb.models.DH.Puma560())
+    fast = cg.compile()
+    fast.inertia(q)  # the same as puma.inertia(q), computed by the compiled code
+
+The notebook `codegen.ipynb <https://github.com/petercorke/robotics-toolbox-python/blob/main/docs/notebooks/codegen.ipynb>`_ shows it working.
+
+SymPy is needed, ``pip install roboticstoolbox-python[ik]``.  For a six-axis robot such as the Puma 560 the terms take about 10 seconds to compute.
 
 .. autoclass:: roboticstoolbox.tools.codegen.CodeGenerator
-   :members: inertia, coriolis, gravload, invdyn, code, generate
+   :members: inertia, coriolis, gravload, invdyn, code, generate, compile
