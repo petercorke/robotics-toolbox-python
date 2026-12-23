@@ -9,7 +9,7 @@ from warnings import warn
 # from multiprocessing.sharedctypes import Value
 import numpy as np
 from ansitable import ANSITable, Column
-from spatialgeometry import SceneGroup, SceneNode, Shape
+from spatialgeometry import CollisionShape, SceneGroup, SceneNode, Shape
 from spatialmath import SE2, SE3
 from spatialmath.base import getvector, ismatrix, isscalar, isvector
 from typing_extensions import Self
@@ -27,29 +27,30 @@ from roboticstoolbox.tools.types import ArrayLike, NDArray
 # ETType = TypeVar("ETType", bound=BaseET)
 
 
-def _copy_shapes(shapes: Any, link_name: Any) -> Any:
-    """Copy a list of coal/geometry shape objects, warning and skipping any that
-    do not support deepcopy (coal CollisionObject instances cannot be pickled)."""
-    import warnings
-    from copy import deepcopy
+def _copy_shapes(shapes: SceneGroup) -> list[SceneNode]:
+    """
+    Deep copy the shapes of a link
 
-    result = []
-    warned = False
+    :param shapes: the visual or the collision shapes of a link
+    :returns: a copy of each shape
+
+    A collision shape builds a coal collision object the first time it is used in
+    a collision check.  ``deepcopy`` copies such an object through the pickle
+    protocol, which coal objects do not support, and a coal object holds nothing
+    that cannot be built again from its shape.  So a shape is copied without its
+    coal object, and the copy builds its own the first time it is used.
+    """
+    copies: list[SceneNode] = []
     for shape in shapes:
-        try:
-            result.append(deepcopy(shape))
-        except RuntimeError:
-            if not warned:
-                warnings.warn(
-                    f"Collision/geometry shape on link '{link_name}' could not be "
-                    "copied (coal objects do not support deepcopy). "
-                    "Shapes will be absent from the copied link. "
-                    "Reload the robot from URDF if collision checking is needed.",
-                    UserWarning,
-                    stacklevel=5,
-                )
-                warned = True
-    return result
+        if isinstance(shape, CollisionShape) and shape.co is not None:
+            # deepcopy does not copy an object that is in its memo, it uses what
+            # the memo holds for that object
+            new = deepcopy(shape, {id(shape.co): None})
+            new._cinit = False  # the copy has not built its coal object
+            copies.append(new)
+        else:
+            copies.append(deepcopy(shape))
+    return copies
 
 
 def _dirties_frne(func: Any) -> Any:
@@ -179,8 +180,8 @@ class BaseLink(SceneNode, ABC):
         qlim: ArrayLike | None = None,
         qdlim: float | None = None,
         tlim: float | None = None,
-        geometry: list[Shape] = [],
-        collision: list[Shape] = [],
+        geometry: list[Shape] | None = None,
+        collision: list[Shape] | None = None,
         **kwargs: Any,
     ) -> None:
         # Initialise the scene node
@@ -440,8 +441,8 @@ class BaseLink(SceneNode, ABC):
         qlim = deepcopy(self.qlim, memo)
         qdlim = deepcopy(self.qdlim, memo)
         tlim = deepcopy(self.tlim, memo)
-        geometry = _copy_shapes(self._geometry, self.name)
-        collision = _copy_shapes(self._collision, self.name)
+        geometry = _copy_shapes(self._geometry)
+        collision = _copy_shapes(self._collision)
 
         cls = self.__class__
         result = cls(
