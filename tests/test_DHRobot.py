@@ -1467,6 +1467,20 @@ class TestDHRobot(unittest.TestCase):
         # nt.assert_array_almost_equal(I1[0, :, :], Ir, decimal=4)
         # nt.assert_array_almost_equal(I1[1, :, :], Ir, decimal=4)
 
+    def test_inertia_is_exactly_symmetric(self):
+        # Issue 1091: M must equal its transpose exactly, not only to rounding
+        puma = rp.models.DH.Puma560()
+        q = np.random.default_rng(0).uniform(-np.pi, np.pi, (20, puma.n))
+
+        for qk in q:
+            M = puma.inertia(qk)
+            nt.assert_array_equal(M, M.T)
+
+        # trajectory case, one matrix for each row of q
+        Mt = puma.inertia(q)
+        self.assertEqual(Mt.shape, (20, puma.n, puma.n))
+        nt.assert_array_equal(Mt, Mt.transpose(0, 2, 1))
+
     def test_inertia_x(self):
         puma = rp.models.DH.Puma560()
         q = puma.qn

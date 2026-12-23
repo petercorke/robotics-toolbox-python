@@ -826,13 +826,22 @@ class DynamicsMixin:
 
         In = np.zeros((q.shape[0], self.n, self.n))
 
+        # indices of the elements below the diagonal
+        lower = np.tril_indices(self.n, -1)
+
         for k, qk in enumerate(q):
-            In[k, :, :] = self.rne(
+            M = In[k, :, :]
+            M[:, :] = self.rne(
                 (np.c_[qk] @ np.ones((1, self.n))).T,
                 np.zeros((self.n, self.n)),
                 np.eye(self.n),
                 gravity=[0, 0, 0],
             )
+
+            # RNE computes every element independently, so M is symmetric only
+            # up to rounding error. Copy the upper triangle to the lower one to
+            # make M exactly symmetric.
+            M[lower] = M.T[lower]
 
         if q.shape[0] == 1:
             return In[0, :, :]
