@@ -113,6 +113,13 @@ and `rtb-data` 2.0.1. The package builds as a pure wheel without a compiler.
 twelve of them for the first time. Thank you.
 
 
+## [1.6.1](https://github.com/petercorke/robotics-toolbox-python/compare/v1.6.0...v1.6.1) (2026-12-23)
+
+
+### Documentation
+
+* add a stars badge to the README status row ([#1094](https://github.com/petercorke/robotics-toolbox-python/issues/1094)) ([8599344](https://github.com/petercorke/robotics-toolbox-python/commit/8599344deb0681b90bd8b2e3b890b913aa901934))
+
 ## [1.6.0](https://github.com/petercorke/robotics-toolbox-python/compare/v1.5.0...v1.6.0) (2026-12-20)
 
 
