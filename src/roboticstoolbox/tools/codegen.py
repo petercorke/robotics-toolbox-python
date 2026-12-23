@@ -55,11 +55,14 @@ contributed by Joern Malzahn in 2012.
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import weakref
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -196,6 +199,15 @@ def _prune(expr: Any, threshold: float) -> Any:
     return walk(expr)
 
 
+class CompiledDynamics(SimpleNamespace):
+    """
+    The compiled dynamic terms returned by :meth:`CodeGenerator.compile`
+
+    It has one function for each term compiled, and ``library``, the path of the
+    shared library.
+    """
+
+
 class CodeGenerator:
     """
     Generate code for the dynamic terms of a manipulator
@@ -221,7 +233,9 @@ class CodeGenerator:
         >>> cg.gravload()
         >>> print(cg.code("gravload", "c"))
 
-    To write all the terms to files, or to compile them and call them from Python
+    To write all the terms to files, or to compile them and call them from Python.
+    This is not run when the documentation is built, because deriving the terms of
+    the Puma 560 takes about 10 seconds.
 
     .. code-block:: python
 
@@ -230,6 +244,8 @@ class CodeGenerator:
         cg.generate("build", lang="rust")  # writes build/puma_560.rs
         fast = cg.compile()  # builds the C code and loads it
         fast.inertia(puma.qn)
+
+    .. versionadded:: 1.7.0
 
     .. seealso:: :meth:`~roboticstoolbox.robot.DHRobot.DHRobot.rne_python`
     """
@@ -411,6 +427,7 @@ class CodeGenerator:
         path: str | Path = ".",
         lang: str = "c",
         terms: tuple[str, ...] | list[str] | None = None,
+        overwrite: bool = False,
     ) -> list[Path]:
         """
         Write source files for the dynamic terms
@@ -418,19 +435,26 @@ class CodeGenerator:
         :param path: folder to write the files in, made if it does not exist
         :param lang: the language: ``"c"``, ``"cpp"``, ``"rust"`` or ``"python"``
         :param terms: the terms to write, defaults to all of them
+        :param overwrite: replace files that already exist
         :returns: the files written
+        :raises FileExistsError: if a file to be written exists and ``overwrite`` is
+            False; nothing is written
 
         One file is written, named :attr:`name` with the extension for the
         language, except for C which has a header ``NAME.h`` and a source file
-        ``NAME.c``.  Files of the same name are overwritten.
+        ``NAME.c``.
 
         .. rubric:: Examples
 
-        .. code-block:: python
+        .. runblock:: pycon
 
-            >>> cg = rtb.CodeGenerator(rtb.models.DH.Puma560())
-            >>> cg.generate("build", lang="c")
-            [PosixPath('build/puma_560.h'), PosixPath('build/puma_560.c')]
+            >>> import tempfile
+            >>> import roboticstoolbox as rtb
+            >>> cg = rtb.CodeGenerator(rtb.models.DH.TwoLink())
+            >>> folder = tempfile.mkdtemp()
+            >>> [file.name for file in cg.generate(folder, lang="c")]
+
+        .. versionadded:: 1.7.0
         """
         if lang not in _LANGUAGES:
             raise ValueError(
@@ -445,13 +469,17 @@ class CodeGenerator:
                 )
 
         folder = Path(path)
+        files = [folder / (self.name + ext) for ext in _LANGUAGES[lang]]
+        if not overwrite:
+            for file in files:
+                if file.exists():
+                    raise FileExistsError(
+                        f"{file} exists, pass overwrite=True to replace it"
+                    )
+        texts = _Writer(self, lang).files(terms)
         folder.mkdir(parents=True, exist_ok=True)
-        writer = _Writer(self, lang)
-        files = []
-        for ext, text in zip(_LANGUAGES[lang], writer.files(terms)):
-            file = folder / (self.name + ext)
+        for file, text in zip(files, texts):
             file.write_text(text)
-            files.append(file)
         return files
 
     def compile(
@@ -460,19 +488,23 @@ class CodeGenerator:
         terms: tuple[str, ...] | list[str] | None = None,
         cc: str | None = None,
         flags: tuple[str, ...] | list[str] = ("-O2",),
-    ) -> SimpleNamespace:
+        overwrite: bool = False,
+    ) -> CompiledDynamics:
         """
         Compile the C code and load it as Python functions
 
         :param path: folder for the C files and the shared library, defaults to a new
-            temporary folder
+            temporary folder that is removed when the returned object is deleted
         :param terms: the terms to compile, defaults to all of them
         :param cc: the C compiler, defaults to ``cc``, ``gcc`` or ``clang``, whichever
             is found first
         :param flags: extra options for the compiler
+        :param overwrite: replace C files of the same name in ``path``
         :returns: one function for each term, and ``library``, the path of the shared
             library
         :raises RuntimeError: if there is no C compiler, or the code does not compile
+        :raises FileExistsError: if the C files exist in ``path`` and ``overwrite``
+            is False
 
         This is the Python counterpart of the MEX files that the MATLAB version
         builds.  Each function takes NumPy arrays of length n and returns a NumPy
@@ -481,8 +513,9 @@ class CodeGenerator:
 
         .. rubric:: Examples
 
-        .. code-block:: python
+        .. runblock:: pycon
 
+            >>> import roboticstoolbox as rtb
             >>> cg = rtb.CodeGenerator(rtb.models.DH.TwoLink())
             >>> fast = cg.compile()
             >>> fast.inertia([0.1, 0.2])
@@ -491,6 +524,12 @@ class CodeGenerator:
 
         - It needs a C compiler that takes the gcc-style options ``-shared -fPIC``,
           such as gcc or clang; MSVC is not supported.
+        - The library's file name ends with a hash of the C code, the compiler and
+          its options.  A process loads a library only once per file name, so a
+          change to the code gives a new file that is loaded afresh, and the same code
+          reuses the library already built.
+
+        .. versionadded:: 1.7.0
         """
         if terms is None:
             terms = tuple(_TERMS)
@@ -500,28 +539,18 @@ class CodeGenerator:
         if compiler is None:
             raise RuntimeError("no C compiler found: install gcc or clang, or pass cc=")
 
-        folder = (
-            Path(path) if path is not None else Path(tempfile.mkdtemp(prefix="rtb_"))
-        )
-        _, source = self.generate(folder, lang="c", terms=terms)
-        suffix = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
-        library = folder / f"lib{self.name}{suffix}"
-        command = [
-            compiler,
-            "-shared",
-            "-fPIC",
-            *flags,
-            "-o",
-            str(library),
-            str(source),
-        ]
-        if sys.platform != "win32":
-            command.append("-lm")
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
-        if result.returncode != 0:
-            raise RuntimeError(f"compiling {source} failed:\n{result.stderr}")
-
-        dll = ctypes.CDLL(str(library))
+        temporary = path is None
+        if path is None:
+            folder = Path(tempfile.mkdtemp(prefix="rtb_"))
+        else:
+            folder = Path(path)
+        try:
+            library = self._build(folder, terms, compiler, list(flags), overwrite)
+            dll = ctypes.CDLL(str(library))
+        except BaseException:
+            if temporary:
+                shutil.rmtree(folder, ignore_errors=True)
+            raise
         n = self.n
         pointer = ctypes.POINTER(ctypes.c_double)
 
@@ -551,7 +580,42 @@ class CodeGenerator:
             call.__doc__ = _DESCRIPTIONS[term] + ", compiled"
             return call
 
-        return SimpleNamespace(library=library, **{term: wrap(term) for term in terms})
+        compiled = CompiledDynamics(
+            library=library, **{term: wrap(term) for term in terms}
+        )
+        if temporary:
+            weakref.finalize(compiled, shutil.rmtree, str(folder), True)
+        return compiled
+
+    def _build(
+        self,
+        folder: Path,
+        terms: tuple[str, ...] | list[str],
+        compiler: str,
+        flags: list[str],
+        overwrite: bool,
+    ) -> Path:
+        """Write the C code in ``folder`` and build it, unless already built"""
+        _, source = self.generate(folder, lang="c", terms=terms, overwrite=overwrite)
+        key = "\0".join([compiler, *flags, source.read_text()])
+        digest = hashlib.sha256(key.encode()).hexdigest()[:12]
+        suffix = {"darwin": ".dylib", "win32": ".dll"}.get(sys.platform, ".so")
+        library = folder / f"lib{self.name}_{digest}{suffix}"
+        if library.exists():
+            return library
+
+        # build under another name, so a failed build leaves no library behind
+        partial = folder / f".{library.name}.{os.getpid()}.tmp"
+        command = [compiler, "-shared", "-fPIC", *flags, "-o", str(partial)]
+        command.append(str(source))
+        if sys.platform != "win32":
+            command.append("-lm")
+        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        if result.returncode != 0:
+            partial.unlink(missing_ok=True)
+            raise RuntimeError(f"compiling {source} failed:\n{result.stderr}")
+        os.replace(partial, library)
+        return library
 
 
 def _rust_printer() -> Any:

@@ -13,7 +13,7 @@ The terms are computed in the same way as the Toolbox's numerical ``inertia``, `
 
 Twists and joint offsets that are multiples of :math:`\pi/12`, such as :math:`\pm\pi/2`, are made exact first, so that no terms like :math:`\cos(\pi/2) = 6 \times 10^{-17}` reach the code, and any coefficient smaller than ``prune`` (default :math:`10^{-12}`) times the largest one in its expression is removed.
 
-``compile()`` builds the C code into a shared library with gcc or clang and returns Python functions that call it, like the MEX files of the MATLAB version.
+``generate()`` writes the files into a folder you name, and does not replace a file that is already there unless you pass ``overwrite=True``.  ``compile()`` builds the C code into a shared library with gcc or clang and returns Python functions that call it, like the MEX files of the MATLAB version.  With no folder it builds in a temporary one, which is removed when the returned object is deleted.
 
 .. code-block:: python
 
@@ -27,3 +27,5 @@ SymPy is needed, ``pip install roboticstoolbox-python[ik]``.  For a six-axis rob
 
 .. autoclass:: roboticstoolbox.tools.codegen.CodeGenerator
    :members: inertia, coriolis, gravload, invdyn, code, generate, compile
+
+.. autoclass:: roboticstoolbox.tools.codegen.CompiledDynamics

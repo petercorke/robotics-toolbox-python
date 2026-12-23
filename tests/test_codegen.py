@@ -6,6 +6,7 @@ coriolis, gravload and rne, in every language that can be compiled or run here.
 """
 
 import ctypes
+import gc
 import importlib.util
 import re
 import shutil
@@ -416,3 +417,63 @@ def test_compile_checks_its_arguments(twolink, tmp_path):
 def test_a_failed_compile_is_an_error(twolink, tmp_path):
     with pytest.raises(RuntimeError, match="compiling"):
         twolink.compile(tmp_path, cc="false")
+
+
+def test_generate_does_not_overwrite_a_file_unless_asked(twolink, tmp_path):
+    (file,) = twolink.generate(tmp_path, lang="python")
+    file.write_text("# mine")
+    with pytest.raises(FileExistsError, match="overwrite=True"):
+        twolink.generate(tmp_path, lang="python")
+    assert file.read_text() == "# mine"
+    twolink.generate(tmp_path, lang="python", overwrite=True)
+    assert "def gravload(q):" in file.read_text()
+
+
+def test_generate_writes_nothing_if_any_c_file_exists(twolink, tmp_path):
+    source = tmp_path / f"{twolink.name}.c"
+    source.write_text("/* mine */")
+    with pytest.raises(FileExistsError):
+        twolink.generate(tmp_path, lang="c")
+    assert not (tmp_path / f"{twolink.name}.h").exists()
+    assert source.read_text() == "/* mine */"
+
+
+def _need_cc():
+    if not (shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")):
+        pytest.skip("no C compiler")
+
+
+def test_compile_removes_its_temporary_folder(twolink):
+    _need_cc()
+    fast = twolink.compile(terms=["gravload"])
+    folder = fast.library.parent
+    assert folder.exists()
+    del fast
+    gc.collect()
+    assert not folder.exists()
+
+
+def test_compile_to_a_folder_checks_for_existing_files(twolink, tmp_path):
+    _need_cc()
+    twolink.compile(tmp_path, terms=["gravload"])
+    with pytest.raises(FileExistsError):
+        twolink.compile(tmp_path, terms=["gravload"])
+
+
+def test_compiling_new_code_to_the_same_folder_loads_the_new_library(tmp_path):
+    _need_cc()
+    q = [0.3, -0.4]
+    heavy = rtb.models.DH.TwoLink()
+    for link in heavy.links:
+        link.m = 3 * link.m
+    light = CodeGenerator(rtb.models.DH.TwoLink(), name="arm")
+    first = light.compile(tmp_path, terms=["gravload"])
+    second = CodeGenerator(heavy, name="arm").compile(
+        tmp_path, terms=["gravload"], overwrite=True
+    )
+    assert second.library != first.library
+    _close(first.gravload(q), rtb.models.DH.TwoLink().gravload(q))
+    _close(second.gravload(q), heavy.gravload(q))
+    # the same code again reuses the library built for it
+    again = light.compile(tmp_path, terms=["gravload"], overwrite=True)
+    assert again.library == first.library
