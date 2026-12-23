@@ -59,7 +59,7 @@ import hashlib
 import os
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404
 import sys
 import tempfile
 import weakref
@@ -494,7 +494,8 @@ class CodeGenerator:
         Compile the C code and load it as Python functions
 
         :param path: folder for the C files and the shared library, defaults to a new
-            temporary folder that is removed when the returned object is deleted
+            temporary folder that is removed when the returned object is deleted (on
+            Windows it stays, because a loaded library cannot be deleted)
         :param terms: the terms to compile, defaults to all of them
         :param cc: the C compiler, defaults to ``cc``, ``gcc`` or ``clang``, whichever
             is found first
@@ -610,7 +611,11 @@ class CodeGenerator:
         command.append(str(source))
         if sys.platform != "win32":
             command.append("-lm")
-        result = subprocess.run(command, check=False, capture_output=True, text=True)
+        # Bandit B603: no shell, and the command is the compiler the caller chose
+        # with options and files that this method made
+        result = subprocess.run(  # nosec B603
+            command, check=False, capture_output=True, text=True
+        )
         if result.returncode != 0:
             partial.unlink(missing_ok=True)
             raise RuntimeError(f"compiling {source} failed:\n{result.stderr}")

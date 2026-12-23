@@ -11,6 +11,7 @@ import importlib.util
 import re
 import shutil
 import subprocess
+import sys
 
 import numpy as np
 import pytest
@@ -443,6 +444,9 @@ def _need_cc():
         pytest.skip("no C compiler")
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="a loaded DLL cannot be deleted on Windows"
+)
 def test_compile_removes_its_temporary_folder(twolink):
     _need_cc()
     fast = twolink.compile(terms=["gravload"])
