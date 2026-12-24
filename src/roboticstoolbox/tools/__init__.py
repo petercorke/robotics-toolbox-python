@@ -26,6 +26,7 @@ from roboticstoolbox.tools.plot import xplot
 from roboticstoolbox.tools.params import rtb_set_param, rtb_get_param
 from roboticstoolbox.tools.trchain import TrChainToken, trchain, trchain2
 from roboticstoolbox.tools.types import ArrayLike, NDArray, PyArrayLike
+from roboticstoolbox.tools.codegen import CodeGenerator
 
 __all__ = [
     "null",
@@ -56,6 +57,7 @@ __all__ = [
     "TrChainToken",
     "trchain",
     "trchain2",
+    "CodeGenerator",
     "PyArrayLike",
     "ArrayLike",
     "NDArray",
