@@ -1466,6 +1466,15 @@ class IK_GN(IKSolver):
         :math:`\mat{J}(\vec{q}_k)` is non-singular, and :math:`\mat{W}_e = \mat{1}_n`, then
         the above provides the pseudoinverse solution. However, if :math:`\mat{J}(\vec{q}_k)`
         is singular, the above can not be computed and the GN solution is infeasible.
+
+        If ``pinv`` is True the step is the minimum-norm solution of the same weighted
+        least-squares problem, which also exists when the matrix above is singular. If
+        ``pinv`` is False :math:`\mat{J}(\vec{q}_k)` must be square, the weights cancel
+        and the step is :math:`{\mat{J}(\vec{q}_k)}^{-1} \vec{e}_k`.
+
+        .. versionchanged:: 1.7.0
+            With ``pinv=True`` the step is weighted by :math:`\mat{W}_e` (the ``mask``),
+            it was the unweighted pseudoinverse solution.
         """
 
         Te = ets.eval(q)
@@ -1479,8 +1488,14 @@ class IK_GN(IKSolver):
         )
 
         if self.pinv:
-            q[ets.jindices] += np.linalg.pinv(J) @ e + qnull
+            # The weighted least-squares step.  With S = sqrt(We), pinv(S J) S e is
+            # the solution of the normal equations (J^T We J) dq = J^T We e, without
+            # squaring the condition number of J
+            S = np.sqrt(self.We)
+            q[ets.jindices] += np.linalg.pinv(S @ J) @ S @ e + qnull
         else:
+            # J is square, so for non-zero weights We cancels:
+            # inv(J^T We J) J^T We = inv(J)
             q[ets.jindices] += np.linalg.inv(J) @ e + qnull
 
         _, E = self.error(ets.eval(q), Tep)
