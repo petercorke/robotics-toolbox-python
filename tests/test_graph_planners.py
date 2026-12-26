@@ -232,6 +232,61 @@ class TestRRTPlanner(unittest.TestCase):
         pb, _ = quiet(b.query, self.START)
         nt.assert_array_equal(pa, pb)
 
+    def test_replan_resets_tree(self) -> None:
+        second_goal = (2, 2, np.pi / 2)
+        rrt = self.planned(seed=0, npoints=15)
+        old_graph = rrt.g
+
+        quiet(rrt.plan, goal=second_goal, showsamples=False, showvalid=False)
+        self.assertIsNot(rrt.g, old_graph)
+        self.assertEqual(rrt.g.n, 16)
+        self.assertEqual(rrt.g.ne, 15)
+        nt.assert_allclose(rrt.g[0].coord, second_goal)
+
+        path, status = quiet(rrt.query, self.START)
+        nt.assert_allclose(path[-1], second_goal, atol=1e-6)
+        nt.assert_allclose(status.vertices[-1].coord, second_goal)
+
+    def test_plan_reuses_constructor_goal(self) -> None:
+        workspace = PolygonMap(workspace=[0, 10])
+        outline = Polygon2([(-1.5, 0.75), (-1.5, -0.75), (1.5, -0.75), (1.5, 0.75)])
+        vehicle = Bicycle(steer_max=0.4, L=2, polygon=outline)
+        rrt = RRTPlanner(
+            map=workspace,
+            vehicle=vehicle,
+            npoints=10,
+            seed=0,
+            goal=self.GOAL,
+            start=self.START,
+        )
+        quiet(rrt.plan, showsamples=False, showvalid=False)
+        nt.assert_allclose(rrt.g[0].coord, self.GOAL)
+        path, _ = quiet(rrt.query)
+        nt.assert_allclose(path[-1], self.GOAL, atol=1e-6)
+
+    def test_plan_without_goal_raises(self) -> None:
+        rrt = self.planner()
+        with self.assertRaises(ValueError):
+            quiet(rrt.plan, showsamples=False, showvalid=False)
+
+    def test_plan_invalid_goal_preserves_existing_tree(self) -> None:
+        rrt = self.planned(seed=0, npoints=10)
+        old_graph = rrt.g
+        with self.assertRaises(ValueError):
+            quiet(rrt.plan, goal=(8, 2), showsamples=False, showvalid=False)  # type: ignore[arg-type]
+        self.assertIs(rrt.g, old_graph)
+        self.assertEqual(rrt.g.n, 11)
+
+    def test_query_before_plan_raises_runtime_error(self) -> None:
+        rrt = self.planner()
+        with self.assertRaisesRegex(RuntimeError, "no plan computed"):
+            quiet(rrt.query, self.START)
+
+    def test_query_without_start_raises(self) -> None:
+        rrt = self.planned(seed=0, npoints=10)
+        with self.assertRaises(ValueError):
+            quiet(rrt.query)
+
     def test_plot(self) -> None:
         rrt = self.planned(npoints=8)
         path, _ = quiet(rrt.query, self.START)
