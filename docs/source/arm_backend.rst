@@ -27,6 +27,11 @@ A *backend* is what draws a robot, and animates it.  The Toolbox talks to a back
       - 3D, in a web browser, with meshes
       - the ``swift`` extra, see :doc:`install`
       - yes
+    * - ``"mujoco"``
+      - :py:class:`~roboticstoolbox.backends.mujoco.MuJoCo`
+      - 3D, in a window, with meshes
+      - the ``mujoco`` extra, see :doc:`install`
+      - no
 
 "Teach pendant" in this context means a set of joint configuration sliders that allow you to control the configuration of the displayed robot using the robot's :meth:`~roboticstoolbox.robot.Robot.Robot.teach` method.
 
@@ -56,6 +61,11 @@ What each can do is declared by four flags, see :ref:`backend-contract`:
       - no
       - yes
       - no
+    * - ``"mujoco"``
+      - no
+      - no
+      - no
+      - yes
 
 Using a backend
 ---------------
@@ -94,7 +104,7 @@ The backends above are entries in a *registry*, a table of names and of how to m
 
     from roboticstoolbox.backends import register_backend, registered_backends
 
-    registered_backends()                            # ['pyplot', 'pyplot2', 'swift']
+    registered_backends()                            # ['mujoco', 'pyplot', 'pyplot2', 'swift']
 
     register_backend("mysim", "my_package.mysim:MySim")
     robot.plot(q, backend="mysim")                   # my_package is imported now
@@ -180,3 +190,24 @@ Swift is a web page served by the Python process, and :py:meth:`~roboticstoolbox
 
 .. versionchanged:: 1.5.0
     In a notebook Swift is shown in the cell and not in a browser window, and a trajectory is animated.  ``notebook=`` is new.
+
+MuJoCo
+^^^^^^
+
+`MuJoCo <https://mujoco.org>`_ is a physics simulator, and is installed by the ``mujoco`` extra.  Here only its viewer is used: the Toolbox works out where each link is, and MuJoCo draws it, so a robot needs no model in MuJoCo's format and its dynamics are not simulated.  A robot with shapes is drawn with them, and any other robot, such as a DH robot, as sticks that join its link frames.
+
+.. code-block:: python
+
+    panda = rtb.models.Panda()
+    env = panda.plot(panda.qr, backend="mujoco")
+    env.add(panda, q=panda.qz)                       # the same robot, in another pose
+    env.step()
+    env.getframe().save("panda.png")
+
+``backend.launch(headless=True)`` makes a scene without a window, for use with ``getframe``.  ``plot(q, backend="mujoco", movie="panda.gif")`` saves an animation.  On macOS the window needs the script to be run by ``mjpython``, which comes with MuJoCo.
+
+.. automodule:: roboticstoolbox.backends.mujoco
+   :members:
+   :show-inheritance:
+
+.. versionadded:: 1.7.0
