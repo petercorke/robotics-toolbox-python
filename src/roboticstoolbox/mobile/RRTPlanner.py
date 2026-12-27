@@ -140,7 +140,7 @@ class RRTPlanner(PlannerBase):
 
     def plan(
         self,
-        goal: ArrayLike3,
+        goal: ArrayLike3 | None = None,
         showsamples: bool = True,
         showvalid: bool = True,
         animate: bool | None = None,
@@ -162,6 +162,8 @@ class RRTPlanner(PlannerBase):
         :param movie: save the animation as a movie file, filename or tuple
             (filename, frame interval), defaults to the planner's :attr:`movie`.
             Implies ``animate``.
+        :raises ValueError: no vehicle model is set, or no valid goal is given
+            here or in the constructor
 
         Compute a rapidly exploring random tree with its root at the ``goal``.
         The tree will have ``npoints`` vertices spread uniformly randomly over
@@ -178,16 +180,18 @@ class RRTPlanner(PlannerBase):
 
         .. seealso:: :meth:`query`
         """
-        # TODO use validate
         vehicle = self.vehicle
         if vehicle is None:
             raise ValueError("RRTPlanner needs a vehicle model")
 
-        self.goal = np.r_[goal]
-        # self.goal = np.r_[goal]
+        self.validate_start_goal(goal=goal)
+        if self._goal is None:
+            raise ValueError("No goal specified here or in constructor")
+
+        self.g = DGraph(metric="SE2")
         self.random_init()
 
-        v = cast(_RRTVertex, self.g.add_vertex(coord=goal))
+        v = cast(_RRTVertex, self.g.add_vertex(coord=self._goal))
         v.path = None
 
         animating = self.animation_start(
@@ -247,11 +251,15 @@ class RRTPlanner(PlannerBase):
 
         self.progress_end()
 
-    def query(self, start: ArrayLike3) -> tuple[NDArray, RRTStatus]:
+    def query(self, start: ArrayLike3 | None = None) -> tuple[NDArray, RRTStatus]:
         r"""
         Find a path from start configuration
 
-        :param start: start configuration :math:`(x, y, \theta)`
+        :param start: start configuration :math:`(x, y, \theta)`, defaults to
+            previously set value
+        :raises RuntimeError: :meth:`plan` has not been called
+        :raises ValueError: there is no start point
+        :raises NoPathError: no path exists through the tree
         :return: path and status
         :rtype: ndarray(N,3), namedtuple
 
@@ -270,9 +278,13 @@ class RRTPlanner(PlannerBase):
         +---------------+---------------------------------------------------+
 
         """
+        if self.g.n == 0:
+            raise RuntimeError("no plan computed, call plan() first")
+
         self.validate_start_goal(start)
-        assert self.start is not None  # nosec B101: narrows the type for mypy
-        vstart, d = self.g.closest(self.start)
+        if self._start is None:
+            raise ValueError("no start point")
+        vstart, d = self.g.closest(self._start)
 
         out = self.g.path_UCS(vstart, self.g[0]) if vstart is not None else None
         if out is None:
