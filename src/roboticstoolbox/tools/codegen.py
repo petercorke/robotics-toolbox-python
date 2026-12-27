@@ -319,13 +319,21 @@ class CodeGenerator:
         :meth:`~roboticstoolbox.robot.Dynamics.DynamicsMixin.inertia`: column j is the
         torque, from RNE with zero gravity and velocity, for a unit acceleration of
         joint j.  It includes the reflected motor inertia.
+
+        Only the lower triangle is taken from the RNE results and it is copied to the
+        upper triangle, so the matrix is exactly symmetric, and the generated code
+        computes each distinct element once.
         """
         if "inertia" not in self._terms:
             sp = _import_sympy()
             n = self.n
             z = _unit(n)
-            columns = [self._rne(z, _unit(n, j), gravity=_unit(3)) for j in range(n)]
-            self._terms["inertia"] = sp.Matrix.hstack(*columns)
+            M = sp.zeros(n, n)
+            for j in range(n):
+                column = self._rne(z, _unit(n, j), gravity=_unit(3))
+                for i in range(j, n):
+                    M[i, j] = M[j, i] = column[i]
+            self._terms["inertia"] = M
         return self._terms["inertia"]
 
     def coriolis(self) -> Any:
