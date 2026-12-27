@@ -280,6 +280,12 @@ def test_the_inertia_matrix_is_symmetric(twolink):
     assert sympy.simplify(M - M.T) == sympy.zeros(*M.shape)
 
 
+def test_the_inertia_matrix_is_exactly_symmetric(puma3):
+    # exactly, with no simplification, so the generated code is symmetric to the bit
+    M = puma3.inertia()
+    assert M == M.T
+
+
 def test_coriolis_times_qd_is_the_velocity_torque(twolink):
     # C qd is the torque from RNE with zero gravity and acceleration
     q, qd, _ = _states(twolink.n, 1)[0]
