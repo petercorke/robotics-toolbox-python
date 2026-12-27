@@ -26,6 +26,7 @@
 
 [![Build Status](https://github.com/petercorke/robotics-toolbox-python/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/petercorke/robotics-toolbox-python/actions/workflows/ci.yml)
 [![Downloads](https://static.pepy.tech/badge/roboticstoolbox-python/month)](https://pepy.tech/projects/roboticstoolbox-python)
+[![GitHub stars](https://img.shields.io/github/stars/petercorke/robotics-toolbox-python?style=flat&label=stars&logo=github)](https://github.com/petercorke/robotics-toolbox-python/stargazers)
 ![PyPI - Python Version](https://img.shields.io/pypi/pyversions/roboticstoolbox-python.svg)
 [![codecov](https://codecov.io/gh/petercorke/robotics-toolbox-python/graph/badge.svg?token=0rqN39PDEO)](https://codecov.io/gh/petercorke/robotics-toolbox-python)
 [![Codacy Badge](https://app.codacy.com/project/badge/Grade/e662475c8c774eac954f31112ee7711b)](https://app.codacy.com/gh/petercorke/robotics-toolbox-python/dashboard)
