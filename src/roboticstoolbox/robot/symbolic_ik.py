@@ -96,11 +96,10 @@ from typing import Iterator, Literal
 
 import numpy as np
 import sympy as sp
-from sympy.printing.c import C99CodePrinter
-from sympy.printing.cxx import CXX17CodePrinter
 from sympy.printing.pycode import PythonCodePrinter
 from sympy.printing.rust import RustCodePrinter
 
+from roboticstoolbox.robot._c_printer import CPrinter, CxxPrinter
 from roboticstoolbox.robot.DHRobot import DHRobot
 from roboticstoolbox.tools.types import ArrayLike
 
@@ -1805,7 +1804,7 @@ def {self.name}(T, tol: float = 1e-6) -> IKResult:
 
 
 class _CEmitter(_Emitter):
-    printer_class = C99CodePrinter
+    printer_class = CPrinter
     language = "c"
     math_prefix = ""  # C++ uses std::
 
@@ -1960,7 +1959,7 @@ ik_status {self.name}(const double T[16], double tol,
 
 
 class _CxxEmitter(_CEmitter):
-    printer_class = CXX17CodePrinter
+    printer_class = CxxPrinter
     language = "c++"
     math_prefix = "std::"
 

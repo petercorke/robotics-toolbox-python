@@ -155,12 +155,12 @@ from dataclasses import dataclass
 
 import numpy as np
 import sympy as sp
-from sympy.printing.c import C99CodePrinter
 from sympy.printing.pycode import PythonCodePrinter
 
 from spatialmath import SE3
 from spatialmath.base import tr2delta
 
+from roboticstoolbox.robot._c_printer import CPrinter
 from roboticstoolbox.robot.DHRobot import DHRobot
 from roboticstoolbox.robot.IK import IKSolution, check_q0, normalise_q, within_limits
 from roboticstoolbox.tools.types import ArrayLike
@@ -1603,7 +1603,7 @@ class General6RIK(AnalyticIK):
         _, symbolic = self._derived(k)
         entries = [e for m in symbolic for e in m]
         replacements, reduced = sp.cse(entries, symbols=sp.numbered_symbols("x"))
-        printer = C99CodePrinter()
+        printer = CPrinter()
         used = set().union(*(e.free_symbols for e in [*reduced, *(r[1] for r in replacements)]))
         lines = [
             f"    const double T{i} = T[{i}];" for i in range(12) if sp.Symbol(f"T{i}", real=True) in used
