@@ -74,6 +74,9 @@ class BaseMap(ABC):
 
 
 class BaseOccupancyGrid(BaseMap):
+    #: element type of a grid created from ``workspace``, None to follow ``value``
+    _workspace_dtype: type | None = None
+
     def __init__(
         self,
         grid: NDArray | None = None,
@@ -120,7 +123,9 @@ class BaseOccupancyGrid(BaseMap):
             width = self._workspace[1] - self._workspace[0]
             height = self._workspace[3] - self._workspace[2]
             self._grid = np.full(
-                np.floor(np.r_[height, width] / cellsize).astype(int) + 1, value
+                np.floor(np.r_[height, width] / cellsize).astype(int) + 1,
+                value,
+                dtype=self._workspace_dtype,
             )
             self._origin = np.r_[self._workspace[0], self._workspace[2]]
 
@@ -684,8 +689,9 @@ class OccupancyGrid(BaseOccupancyGrid):
     General occupancy grid
 
 
-    The elements of the array are floats and can represent occupancy
-    probability or traversal cost.
+    The elements of the array can represent occupancy probability or traversal
+    cost.  A grid created from ``workspace`` holds floats, whatever the type of
+    ``value``.  A grid created from an array keeps the type of that array.
 
     Example:
 
@@ -698,8 +704,16 @@ class OccupancyGrid(BaseOccupancyGrid):
         >>> og = OccupancyGrid(workspace=[-5,5], cellsize=0.1, value=0.5)
         >>> print(og)
 
+    .. versionchanged:: 1.6.1
+        A grid created from ``workspace`` with an integer ``value``, including
+        the default, holds floats rather than integers.
+
     .. seealso:: :class:`BinaryOccupancyGrid`
     """
+
+    # without this the type follows ``value``, and the default, an int, would
+    # truncate any probability or cost stored in the grid
+    _workspace_dtype = float
 
     def __str__(self) -> str:
         """

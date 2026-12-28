@@ -14,7 +14,12 @@ import numpy.testing as nt
 import pytest
 from spatialmath import Polygon2
 
-from roboticstoolbox import BinaryOccupancyGrid, LandmarkMap, PolygonMap
+from roboticstoolbox import (
+    BinaryOccupancyGrid,
+    LandmarkMap,
+    OccupancyGrid,
+    PolygonMap,
+)
 
 
 @pytest.mark.parametrize("cellsize, origin", [(1.0, (0.0, 0.0)), (0.5, (10.0, -3.0))])
@@ -45,6 +50,25 @@ def test_set_region_clips_to_grid(
     grid.set(region, True)
 
     nt.assert_array_equal(grid.grid, expected)
+
+
+@pytest.mark.parametrize("kwargs", [{}, {"value": 0}, {"value": 1}])
+def test_workspace_cost_grid_holds_floats(kwargs: dict[str, int]) -> None:
+    # an int ``value``, including the default, used to give an int array, which
+    # stored a probability of 0.7 as 0
+    grid = OccupancyGrid(workspace=[0, 4], **kwargs)
+
+    grid.set([1, 2, 1, 2], 0.7)
+
+    assert grid.grid.dtype == np.float64
+    nt.assert_array_equal(grid.grid[1:3, 1:3], np.full((2, 2), 0.7))
+    assert grid.copy().grid.dtype == np.float64
+
+
+def test_cost_grid_from_array_keeps_its_type() -> None:
+    grid = OccupancyGrid(np.zeros((3, 3), dtype=np.float32))
+
+    assert grid.grid.dtype == np.float32
 
 
 class TestOccupancyGrid(unittest.TestCase):
