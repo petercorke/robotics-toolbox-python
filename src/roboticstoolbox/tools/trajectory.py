@@ -397,7 +397,7 @@ def quintic(
         raise TypeError("bad argument for time, must be int or vector")
     if len(tv) < 2:
         raise ValueError("a trajectory needs at least two time samples")
-    tf = tv[-1] - tv[0]
+    tf = float(tv[-1]) - float(tv[0])
 
     polyfunc = quintic_func(q0, qf, tf, qd0, qdf)
 
@@ -670,7 +670,7 @@ def trapezoidal(
     else:
         raise TypeError("bad argument for time, must be int or vector")
 
-    tf = tv[-1] - tv[0]
+    tf = float(tv[-1]) - float(tv[0])
 
     trapezoidalfunc = trapezoidal_func(q0, qf, tf, V)
 

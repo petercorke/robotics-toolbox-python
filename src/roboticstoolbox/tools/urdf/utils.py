@@ -24,7 +24,7 @@ def parse_origin(node: Any) -> Any:
         child was found.
     """
     matrix = sm.SE3()
-    rpy = np.array([0, 0, 0])
+    rpy: np.ndarray = np.array([0, 0, 0])
     origin_node = node.find("origin")
     if origin_node is not None:
         if "xyz" in origin_node.attrib:

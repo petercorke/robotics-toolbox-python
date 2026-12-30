@@ -86,6 +86,7 @@ class ET(BaseET):
         if self._offset != 0:
             return None
 
+        qlim: ndarray
         if self.qlim is None:
             if self.kind[0] == "R":
                 qlim = array([-pi, pi])
