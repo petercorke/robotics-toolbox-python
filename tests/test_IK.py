@@ -1126,6 +1126,20 @@ class TestIK(unittest.TestCase):
         self.assertIsInstance(sol, rtb.IKSolution)
         self.assertIsInstance(sol.success, bool)
 
+    @requires_compiled
+    def test_ik_GN_pinv_damping(self):
+        # without a mask, a damped step is the same as that of ik_NR
+        ets = rtb.models.Panda().ets()
+        q = np.array([0, -0.3, 0, -2.2, 0, 2, 0.7854])
+        kwargs = {"q0": q + 0.1, "slimit": 1, "pinv_damping": 0.1}
+
+        gn = ets.ik_GN(ets.fkine(q), **kwargs)
+        nr = ets.ik_NR(ets.fkine(q), **kwargs)
+
+        self.assertTrue(gn.success)
+        self.assertEqual(gn.iterations, nr.iterations)
+        nt.assert_allclose(gn.q, nr.q)
+
     def test_ik_lm_failure_returns_compact_q(self):
         # regression: the failure-return branch of IK.py's _solve() must
         # compact q via ets.jindices, just like the success branch does --

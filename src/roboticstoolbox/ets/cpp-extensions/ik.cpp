@@ -153,6 +153,7 @@ extern "C"
                 Jw = J.transpose() * We * J;
                 if (use_pinv)
                 {
+                    Jw.diagonal().array() += pinv_damping * pinv_damping;
                     Eigen::BDCSVD<Eigen::MatrixXd> svd(Jw, Eigen::ComputeFullU | Eigen::ComputeFullV);
                     return svd.solve(g);
                 }
