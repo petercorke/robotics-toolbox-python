@@ -113,6 +113,25 @@ and `rtb-data` 2.0.1. The package builds as a pure wheel without a compiler.
 twelve of them for the first time. Thank you.
 
 
+## [1.7.0](https://github.com/petercorke/robotics-toolbox-python/compare/v1.6.0...v1.7.0) (2026-12-30)
+
+
+### Features
+
+* **dynamics:** generate C, C++, Rust and Python code for M, C and g ([#1090](https://github.com/petercorke/robotics-toolbox-python/issues/1090)) ([3827822](https://github.com/petercorke/robotics-toolbox-python/commit/38278224bc26fbb6f66b3e6ebaccb0807326c940))
+
+
+### Bug Fixes
+
+* **dynamics:** make the generated inertia matrix exactly symmetric ([#1102](https://github.com/petercorke/robotics-toolbox-python/issues/1102)) ([16ce53f](https://github.com/petercorke/robotics-toolbox-python/commit/16ce53f517fba2e58abb914cc2e8b6edffe89294))
+* satisfy mypy 2.5 with numpy 2.6 ([#1108](https://github.com/petercorke/robotics-toolbox-python/issues/1108)) ([4ad7778](https://github.com/petercorke/robotics-toolbox-python/commit/4ad777883d7fbf7e91d509152cbd59362db139b1))
+
+
+### Documentation
+
+* add a stars badge to the README status row ([#1094](https://github.com/petercorke/robotics-toolbox-python/issues/1094)) ([8599344](https://github.com/petercorke/robotics-toolbox-python/commit/8599344deb0681b90bd8b2e3b890b913aa901934))
+* **notebooks:** standard setup for spatial-math and a fuller index ([#1109](https://github.com/petercorke/robotics-toolbox-python/issues/1109)) ([665278d](https://github.com/petercorke/robotics-toolbox-python/commit/665278da488e40fa4f8259dac38081a1401e3a2f))
+
 ## [1.6.0](https://github.com/petercorke/robotics-toolbox-python/compare/v1.5.0...v1.6.0) (2026-12-20)
 
 
