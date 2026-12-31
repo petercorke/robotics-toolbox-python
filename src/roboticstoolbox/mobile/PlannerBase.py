@@ -934,7 +934,7 @@ class PlannerBase:
                         if len(change) == 0:
                             k = -1
                         else:
-                            k = change[0, 0]
+                            k = int(change[0, 0])
 
                         for style in line_layers if dir > 0 else line_r_layers:
                             ax.plot(path[:k, 0], path[:k, 1], **{"zorder": 9, **style})
@@ -970,7 +970,7 @@ class PlannerBase:
                         if len(change) == 0:
                             k = -1
                         else:
-                            k = change[0, 0]
+                            k = int(change[0, 0])
 
                         for style in line_layers if dir > 0 else line_r_layers:
                             ax.plot(path[:k, 0], path[:k, 1], theta[:k], **style)
