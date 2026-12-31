@@ -1516,5 +1516,77 @@ class TestDivergedSearch(unittest.TestCase):
             solver.solve(self.ets, self.Tep)
 
 
+class TestIKGNWeights(unittest.TestCase):
+    """
+    The step of the Python Gauss-Newton solver is weighted by the mask, as its
+    documentation says and as the C++ solver does
+    """
+
+    WEIGHTS = np.array([1.0, 2.0, 5.0, 0.1, 0.2, 0.5])
+
+    @staticmethod
+    def step(ets, q, dq, mask, pinv=True):
+        """The change in q of one step, and J and e at the start of it"""
+        solver = rtb.IK_GN(pinv=pinv, mask=mask)
+        Tep = ets.eval(q + dq)
+        e, _ = solver.error(ets.eval(q), Tep)
+        _, q1 = solver.step(ets, Tep, q.copy())
+        return q1 - q, ets.jacob0(q), e
+
+    def setUp(self):
+        puma = rtb.models.DH.Puma560().ets()
+        self.q = np.array([0.2, 0.9, 0.1, 0.3, -0.5, 0.4])
+        self.dq = np.array([0.1, -0.2, 0.15, 0.1, 0.2, -0.1])
+        self.puma = puma
+        # the first three joints and links: J is 6x3, a linear step cannot make the
+        # pose error zero, so the weights matter
+        self.arm = rtb.ETS(puma[: puma.joint_idx()[3]])
+        self.assertEqual(self.arm.n, 3)
+
+    def test_fewer_than_six_joints(self):
+        dq, J, e = self.step(self.arm, self.q[:3], self.dq[:3], self.WEIGHTS)
+        W = np.diag(self.WEIGHTS)
+        nt.assert_allclose(dq, np.linalg.solve(J.T @ W @ J, J.T @ W @ e), atol=1e-10)
+        # and this is not the unweighted step
+        self.assertGreater(np.linalg.norm(dq - np.linalg.pinv(J) @ e), 1e-4)
+
+    def test_masked_error_is_ignored(self):
+        # position only: the 3x3 translational Jacobian gives the step
+        dq, J, e = self.step(self.arm, self.q[:3], self.dq[:3], [1, 1, 1, 0, 0, 0])
+        nt.assert_allclose(dq, np.linalg.solve(J[:3], e[:3]), atol=1e-10)
+
+    def test_masked_six_joints_is_minimum_norm(self):
+        dq, J, e = self.step(self.puma, self.q, self.dq, [1, 1, 1, 0, 0, 0])
+        nt.assert_allclose(dq, np.linalg.pinv(J[:3]) @ e[:3], atol=1e-10)
+
+    def test_no_mask_is_unweighted(self):
+        panda = rtb.models.Panda().ets()
+        q = np.array([0.0, -0.3, 0.0, -2.2, 0.0, 2.0, np.pi / 4])
+        for ets, q0, dq in (
+            (self.arm, self.q[:3], self.dq[:3]),
+            (self.puma, self.q, self.dq),
+            (panda, q, np.full(7, 0.05)),
+        ):
+            with self.subTest(n=ets.n):
+                step, J, e = self.step(ets, q0, dq, None)
+                nt.assert_allclose(step, np.linalg.pinv(J) @ e, atol=1e-10)
+
+    def test_square_jacobian_weights_cancel(self):
+        for pinv in (True, False):
+            with self.subTest(pinv=pinv):
+                dq, J, e = self.step(self.puma, self.q, self.dq, self.WEIGHTS, pinv)
+                nt.assert_allclose(dq, np.linalg.solve(J, e), atol=1e-10)
+
+    def test_solve_position_only(self):
+        # an orientation that the arm cannot reach, which the mask excludes
+        p = self.arm.fkine(self.q[:3]).t
+        Tep = SE3(p) * SE3.Rx(1.0)
+        sol = self.arm.ikine_GN(
+            Tep, q0=self.q[:3] + 0.1, mask=[1, 1, 1, 0, 0, 0], pinv=True, slimit=1
+        )
+        self.assertTrue(sol.success, msg=sol.reason)
+        nt.assert_allclose(self.arm.fkine(sol.q).t, p, atol=2e-3)
+
+
 if __name__ == "__main__":
     unittest.main()
