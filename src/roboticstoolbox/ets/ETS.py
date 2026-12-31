@@ -1212,8 +1212,9 @@ class ETS(BaseETS[ET]):
                     col1_trn = pdr1[tuple(idx1_slices) + (slice(0, 3), last)]
                     trn += np.cross(col0_rot, col1_trn)
 
-                pd[tuple(np.flip(count[1:])) + (slice(0, 3), count[0])] = trn
-                pd[tuple(np.flip(count[1:])) + (slice(3, 6), count[0])] = rot
+                lead: tuple[Any, ...] = tuple(np.flip(count[1:]))
+                pd[lead + (slice(0, 3), count[0])] = trn
+                pd[lead + (slice(3, 6), count[0])] = rot
 
                 count[0] += 1
                 for j in range(len(count)):

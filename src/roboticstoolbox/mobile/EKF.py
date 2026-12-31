@@ -7,7 +7,7 @@ Python EKF Planner
 from __future__ import annotations
 
 import warnings
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 import matplotlib.pyplot as plt
 from roboticstoolbox.tools.plot import (
@@ -814,7 +814,7 @@ class EKF:
 
             Fx = self.robot.Fx(xv_est, odo)
             Fv = self.robot.Fv(xv_est, odo)
-            Pvv_pred = Fx @ Pvv_est @ Fx.T + Fv @ self.V_est @ Fv.T
+            Pvv_pred = Fx @ Pvv_est @ Fx.T + Fv @ cast(NDArray, self.V_est) @ Fv.T
         else:
             # otherwise we just take the true robot state
             xv_pred = self._robot.x
@@ -962,7 +962,7 @@ class EKF:
             #  compute x_est and P_est
 
             # compute innovation covariance
-            S = Hx @ P_pred @ Hx.T + Hw @ self._W_est @ Hw.T
+            S = Hx @ P_pred @ Hx.T + Hw @ cast(NDArray, self._W_est) @ Hw.T
 
             # compute the Kalman gain
             K = P_pred @ Hx.T @ np.linalg.inv(S)

@@ -11,6 +11,7 @@ A robot manipulator is an object of a subclass of :py:class:`~roboticstoolbox.ro
    arm_models
    IK/ik
    arm_trajectory
+   arm_codegen
    arm_backend
 
 .. rubric:: Construction
@@ -136,6 +137,8 @@ The graphical :doc:`backends <arm_backend>` do the drawing.
     ~roboticstoolbox.robot.Robot.Robot.payload
     ~roboticstoolbox.robot.Robot.Robot.payload_capacity
     ~roboticstoolbox.robot.Robot.Robot.perturb
+
+For a DH robot, :doc:`code generation <arm_codegen>` writes the inertia, Coriolis and gravity terms out as C, C++, Rust or Python.
 
 .. rubric:: Collision checking
 
