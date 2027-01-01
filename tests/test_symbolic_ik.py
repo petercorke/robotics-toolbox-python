@@ -736,6 +736,40 @@ def test_generated_rust_smoke():
     assert code.count("(") == code.count(")")
 
 
+@pytest.mark.parametrize("emitter", [sik._CEmitter, sik._CxxEmitter])
+def test_c_precedence(emitter: type) -> None:
+    """Make the grouping explicit without moving a minus or splitting a denominator."""
+    a, b, c, d, e = sp.symbols("a b c d e")
+    printer = emitter.printer_class()
+    assert printer.doprint(a * b + c * d) == "(a*b) + (c*d)"
+    assert printer.doprint(a * b - c * d) == "(a*b) - (c*d)"
+    assert printer.doprint(-a * b) == "((-a)*b)"
+    assert printer.doprint(a * b / c) == "((a*b)/c)"
+    assert printer.doprint(b * c / (d * e)) == "((b*c)/(d*e))"
+
+
+@pytest.mark.parametrize("emitter", [sik._CEmitter, sik._CxxEmitter])
+def test_c_keep_non_arithmetic(emitter: type) -> None:
+    """A product must not absorb a comparison or an assignment."""
+    a, b, c, d = sp.symbols("a b c d")
+    printer = emitter.printer_class()
+    condition = sp.Eq(a * b, c * d)
+    assert printer.doprint(condition) == "a*b == c*d"
+    assert "a*b == c*d" in printer.doprint(sp.Piecewise((a, condition), (b, True)))
+    assert printer.doprint(a * b, assign_to="x") == "x = a*b;"
+
+
+def test_c_product_chains() -> None:
+    """Keep the original left association, function arguments and exponents."""
+    from roboticstoolbox.robot._c_printer import _group_products
+
+    assert _group_products("b*c/d/e") == "(((b*c)/d)/e)"
+    assert _group_products("a/(b*c*d)") == "(a/((b*c)*d))"
+    assert _group_products("atan2c(ctx, a*b + c*d, -1e-09*x)") == (
+        "atan2c(ctx, (a*b) + (c*d), ((-1e-09)*x))"
+    )
+
+
 def test_c_floating():
     """Integer literals in C expressions become floating point, names do not."""
     f = sik._c_floating
