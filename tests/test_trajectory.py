@@ -262,6 +262,17 @@ class TestTrajectory(unittest.TestCase):
         q = tr.jtraj(q1, q2, 50)
         xplot(q.s, block=False)
 
+    def test_jtraj_sample_count_time(self):
+        # with a number of samples, time runs from 0 to 1
+        q0 = np.r_[1, 2, 3]
+        qf = np.r_[-1, 4, 2]
+        tg = tr.jtraj(q0, qf, 50)
+        nt.assert_array_almost_equal(tg.t, np.linspace(0, 1, 50))
+
+        # and the velocity is the slope of the position over that time
+        slope = np.gradient(tg.q, tg.t, axis=0)
+        nt.assert_allclose(tg.qd[1:-1], slope[1:-1], atol=0.02)
+
     def test_ctraj(self):
         # unit testing ctraj with T0 and T1 and N
         T0 = SE3(1, 2, 3)

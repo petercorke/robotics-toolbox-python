@@ -953,7 +953,7 @@ def jtraj(
     if isinstance(t, int):
         tscal = 1.0
         ts = np.linspace(0, 1, t)  # normalized time from 0 -> 1
-        tv = ts * t
+        tv = ts
     else:
         tv = np.asarray(t, dtype=float).flatten()
         if len(tv) < 2:
