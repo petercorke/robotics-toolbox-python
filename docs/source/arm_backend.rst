@@ -27,6 +27,11 @@ A *backend* is what draws a robot, and animates it.  The Toolbox talks to a back
       - 3D, in a web browser, with meshes
       - the ``swift`` extra, see :doc:`install`
       - yes
+    * - ``"viser"``
+      - :py:class:`~roboticstoolbox.backends.Viser.Viser`
+      - 3D, in a web browser, with meshes
+      - the ``viser`` extra, see :doc:`install`
+      - no
 
 "Teach pendant" in this context means a set of joint configuration sliders that allow you to control the configuration of the displayed robot using the robot's :meth:`~roboticstoolbox.robot.Robot.Robot.teach` method.
 
@@ -55,6 +60,11 @@ What each can do is declared by four flags, see :ref:`backend-contract`:
       - yes
       - no
       - yes
+      - no
+    * - ``"viser"``
+      - no
+      - no
+      - no
       - no
 
 Using a backend
@@ -94,7 +104,7 @@ The backends above are entries in a *registry*, a table of names and of how to m
 
     from roboticstoolbox.backends import register_backend, registered_backends
 
-    registered_backends()                            # ['pyplot', 'pyplot2', 'swift']
+    registered_backends()                            # ['pyplot', 'pyplot2', 'swift', 'viser']
 
     register_backend("mysim", "my_package.mysim:MySim")
     robot.plot(q, backend="mysim")                   # my_package is imported now
@@ -180,3 +190,36 @@ Swift is a web page served by the Python process, and :py:meth:`~roboticstoolbox
 
 .. versionchanged:: 1.5.0
     In a notebook Swift is shown in the cell and not in a browser window, and a trajectory is animated.  ``notebook=`` is new.
+
+Viser
+^^^^^
+
+`Viser <https://github.com/viser-project/viser>`_ draws the robot in a browser tab, and is installed by the ``viser`` extra.  Viser is only the display here: the Toolbox works out where each link is, with ``fkine_all``, and Viser draws it.  A robot with shapes, such as one from a URDF file, is drawn with them, in the colors of its mesh files, and any other robot, such as a DH or an ETS robot, as its link frames joined by sticks.  Of the options of ``plot`` that draw the robot, only ``color``, the color of the sticks, is used.
+
+.. code-block:: python
+
+    import roboticstoolbox as rtb
+
+    panda = rtb.models.Panda()
+    env = panda.plot(panda.qr, backend="viser")
+    env.add(panda, q=panda.qz)                       # the same robot, in another pose
+    env.step()
+    env.hold()                                       # until Ctrl-C
+
+An animation, in a script of its own:
+
+.. code-block:: python
+
+    import roboticstoolbox as rtb
+
+    panda = rtb.models.Panda()
+    qt = rtb.jtraj(panda.qz, panda.qr, 50)
+    panda.plot(qt.q, backend="viser", block=True)
+
+The scene is a web page served by the Python process, at ``http://127.0.0.1:8080`` or the next free port.  The first ``step`` opens it in a tab of the system's browser, and waits until the tab has connected, so that an animation is not over before it can be seen, and each ``step(dt)`` is paced in real time.  The scene lasts only as long as the Python process, so ``hold``, or ``block=True`` in ``plot``, keeps it running until Ctrl-C.  ``launch(headless=True)`` makes a scene without a tab, and does not wait for one, as for a test.
+
+.. automodule:: roboticstoolbox.backends.Viser
+   :members:
+   :show-inheritance:
+
+.. versionadded:: 1.7.0

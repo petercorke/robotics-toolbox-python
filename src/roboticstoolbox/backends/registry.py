@@ -154,3 +154,4 @@ def load_backend(name: str) -> Connector:
 register_backend("swift", "roboticstoolbox.backends.swift:Swift", extra="swift")
 register_backend("pyplot", "roboticstoolbox.backends.PyPlot:PyPlot")
 register_backend("pyplot2", "roboticstoolbox.backends.PyPlot:PyPlot2")
+register_backend("viser", "roboticstoolbox.backends.Viser:Viser", extra="viser")
