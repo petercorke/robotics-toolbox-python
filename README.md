@@ -116,6 +116,7 @@ pip install roboticstoolbox-python
 Available options are:
 
 - `swift` install [Swift](https://github.com/jhavl/swift), a web-based visualizer
+- `viser` install [Viser](https://github.com/viser-project/viser), which draws robots in a browser tab, with `trimesh` and `pycollada` to read their meshes
 - `qp` install quadratic-programming IK dependencies (`qpsolvers`, `quadprog`)
 - `collision` install collision checking with [coal](https://github.com/coal-library/coal) and `trimesh`
 - `tool` install `IPython` and `pygments`, needed to run the `rtbtool` interactive shell

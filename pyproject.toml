@@ -73,6 +73,9 @@ repository = "https://github.com/petercorke/robotics-toolbox-python"
 
 swift = ["swift-sim>=2.0.0", "websockets"]
 
+# draw robots in a browser tab; pycollada reads the .dae meshes of most models
+viser = ["viser>=1.1", "trimesh", "pycollada"]
+
 collision = ["coal; sys_platform != 'win32'", "trimesh"]
 
 qp = ["qpsolvers", "quadprog"]
@@ -260,6 +263,7 @@ module = [
     "roboticstoolbox.backends",
     "roboticstoolbox.backends.Connector",
     "roboticstoolbox.backends.swift",
+    "roboticstoolbox.backends.Viser",
     "roboticstoolbox.backends.PyPlot.PyPlot",
     "roboticstoolbox.backends.PyPlot.PyPlot2",
     "roboticstoolbox.backends.PyPlot.RobotPlot",

@@ -14,6 +14,7 @@ Install a snapshot from PyPI::
 Available extras:
 
 - ``swift`` install `Swift <https://github.com/jhavl/swift>`_, a web-based visualizer
+- ``viser`` install `Viser <https://github.com/viser-project/viser>`_, which draws robots in a browser tab, with ``trimesh`` and ``pycollada`` to read their meshes
 - ``qp`` install quadratic-programming IK dependencies (``qpsolvers``, ``quadprog``)
 - ``collision`` install collision checking with `coal <https://github.com/coal-library/coal>`_ and ``trimesh``
 - ``tool`` install ``IPython`` and ``pygments``, needed to run the ``rtbtool`` interactive shell

@@ -72,8 +72,9 @@ autodoc_member_order = "bysource"
 # the docs CI job installs `.[docs]` only, so bdsim is never actually
 # importable there. Mock it so autodoc can still introspect the blocks
 # modules' own classes/docstrings without a real bdsim install. Same fix as
-# MVTB's conf.py, which hit this first.
-autodoc_mock_imports = ["bdsim", "bdsim.block_types"]
+# MVTB's conf.py, which hit this first.  viser and trimesh are in the `viser`
+# extra, which the docs job does not install either.
+autodoc_mock_imports = ["bdsim", "bdsim.block_types", "viser", "trimesh"]
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
