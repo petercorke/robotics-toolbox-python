@@ -14,6 +14,17 @@ from roboticstoolbox.robot.Link import BaseLink
 from tests import skip_no_collision_checking
 
 
+class _CoalObject:
+    """
+    Stands in for a coal ``CollisionObject``, so that the tests of copying a link
+    also run where coal is not installed.  All that a copy needs to know about a
+    coal object is that it cannot be pickled.
+    """
+
+    def __reduce_ex__(self, protocol):
+        raise RuntimeError("Pickling of CollisionObject instances is not enabled")
+
+
 class TestLink(unittest.TestCase):
     def test_str_et(self):
         rx = rtb.ET.Rx(1.543)
@@ -371,6 +382,56 @@ qlim  =      -2.8 to      2.8""",  # noqa
         link.geometry = sg
 
         self.assertEqual(link.geometry[0], sg[0])
+
+    def test_links_do_not_share_shapes(self):
+        # the shapes of a link belong to that link alone
+        l0 = rtb.Link()
+        l0.geometry.append(gm.Cuboid([1.0, 1.0, 1.0]))
+        l0.collision.append(gm.Cuboid([1.0, 1.0, 1.0]))
+
+        for link in (rtb.Link(), rtb.RevoluteDH()):
+            self.assertEqual(len(link.geometry), 0)
+            self.assertEqual(len(link.collision), 0)
+
+    def test_copy_keeps_shape_with_coal_object(self):
+        # a collision check gives a shape a coal object, which cannot be pickled
+        for cls in (rtb.Link, rtb.RevoluteDH):
+            with self.subTest(cls=cls.__name__):
+                shape = gm.Cuboid([1.0, 1.0, 1.0])
+                co = _CoalObject()
+                shape.co = co
+                shape._cinit = True
+                link = cls(collision=[shape])
+
+                new = link.copy()
+
+                self.assertEqual(len(new.collision), 1)
+                copied = new.collision[0]
+                self.assertIsNot(copied, shape)
+                nt.assert_array_equal(copied.scale, shape.scale)
+
+                # the copy builds its own coal object when it is first used
+                self.assertIsNone(copied.co)
+                self.assertFalse(copied._cinit)
+
+                # and the original keeps the one it has
+                self.assertIs(shape.co, co)
+                self.assertTrue(shape._cinit)
+
+    @skip_no_collision_checking
+    def test_copy_after_collision_check(self):
+        s0 = gm.Cuboid([1, 1, 1], pose=sm.SE3(0, 0, 0))
+        p = rtb.models.Panda()
+        d, _, _ = p.closest_point(p.q, s0)  # builds the coal objects
+
+        p2 = p.copy()
+
+        for link, link2 in zip(p.links, p2.links):
+            self.assertEqual(len(link2.collision), len(link.collision))
+
+        # the copied shapes build coal objects of their own
+        d2, _, _ = p2.closest_point(p.q, s0)
+        self.assertAlmostEqual(d2, d)
 
     def test_dyn2list(self):
         l1 = rtb.Link(I=[0, 1, 2, 3, 4, 5])
