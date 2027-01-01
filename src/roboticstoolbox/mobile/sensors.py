@@ -64,7 +64,7 @@ class SensorBase(ABC):
         robot: Any,
         map: Any,
         every: int = 1,
-        fail: list[tuple[int, int]] = [],
+        fail: list[tuple[int, int]] | None = None,
         plot: bool = False,
         delay: float = 0.1,
         seed: int | None = 0,
@@ -96,7 +96,7 @@ class SensorBase(ABC):
         self._robot = robot
         self._map = map
         self._every = every
-        self._fail = fail
+        self._fail = [] if fail is None else fail
 
         self._verbose = verbose
 
