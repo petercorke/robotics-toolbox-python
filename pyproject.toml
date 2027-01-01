@@ -73,6 +73,8 @@ repository = "https://github.com/petercorke/robotics-toolbox-python"
 
 swift = ["swift-sim>=2.0.0", "websockets"]
 
+isaacsim = ["isaacsim[all,extscache]==6.2.0.0; python_version >= '3.12'"]
+
 collision = ["coal; sys_platform != 'win32'", "trimesh"]
 
 qp = ["qpsolvers", "quadprog"]
