@@ -916,6 +916,21 @@ class DHRobot(Robot):
         segments.extend(self.links)
         return [segments]
 
+    def _resolve_tool(self, tool: NDArray | SE3 | None) -> SE3:  # type: ignore[override]
+        """
+        Resolve the ``tool`` argument for methods built on :meth:`ets`.
+
+        :meth:`ets` already ends with the robot's own tool, so when no
+        explicit tool is given the extra tool is the identity, otherwise
+        the tool would be applied twice.
+
+        :param tool: an extra tool transform, or None for the robot's own tool
+        :returns: the transform to apply after :meth:`ets`
+        """
+        if tool is None:
+            return SE3()
+        return tool if isinstance(tool, SE3) else SE3(tool, check=False)
+
     def ets(self, *args: Any, **kwargs: Any) -> ETS:  # type: ignore[override]
         """
         Robot kinematics as an elemenary transform sequence
