@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import matplotlib.pyplot as plt
@@ -11,8 +12,11 @@ from spatialmath.base.types import ArrayLike3
 from roboticstoolbox.mobile.PlannerBase import PlannerBase
 from roboticstoolbox.tools.types import NDArray
 
-# (found, t, u, v) of a candidate path
-_Segments = tuple[bool, float, float, float]
+# whether a candidate path is feasible, and its signed segment lengths
+_Segments = tuple[bool, list[float]]
+
+# tolerance on the sign of a segment length, which can be zero
+_EPS = 1e-9
 
 # ======================================================================== #
 
@@ -79,15 +83,15 @@ def straight_left_straight(x: float, y: float, phi: float) -> _Segments:
         t = xd - math.tan(phi / 2.0)
         u = phi
         v = math.sqrt((x - xd) ** 2 + y**2) - math.tan(phi / 2.0)
-        return True, t, u, v
+        return True, [t, u, v]
     elif y < 0.0 < phi < math.pi * 0.99:
         xd = -y / math.tan(phi) + x
         t = xd - math.tan(phi / 2.0)
         u = phi
         v = -math.sqrt((x - xd) ** 2 + y**2) - math.tan(phi / 2.0)
-        return True, t, u, v
+        return True, [t, u, v]
 
-    return False, 0.0, 0.0, 0.0
+    return False, []
 
 
 def set_path(
@@ -101,14 +105,12 @@ def set_path(
     for tpath in paths:
         typeissame = tpath.ctypes == path.ctypes
         if typeissame:
-            if sum(np.abs(tpath.lengths)) - sum(np.abs(path.lengths)) <= 0.01:
+            if sum(np.abs(tpath.lengths)) - sum(np.abs(path.lengths)) <= 0.0:
                 return paths  # not insert path
 
     path.L = sum([abs(i) for i in lengths])
 
-    # Base.Test.@test path.L >= 0.01
-    if path.L >= 0.01:
-        paths.append(path)
+    paths.append(path)
 
     return paths
 
@@ -116,13 +118,13 @@ def set_path(
 def straight_curve_straight(
     x: float, y: float, phi: float, paths: list[_Path]
 ) -> list[_Path]:
-    flag, t, u, v = straight_left_straight(x, y, phi)
+    flag, lengths = straight_left_straight(x, y, phi)
     if flag:
-        paths = set_path(paths, [t, u, v], ["S", "L", "S"])
+        paths = set_path(paths, lengths, ["S", "L", "S"])
 
-    flag, t, u, v = straight_left_straight(x, -y, -phi)
+    flag, lengths = straight_left_straight(x, -y, -phi)
     if flag:
-        paths = set_path(paths, [t, u, v], ["S", "R", "S"])
+        paths = set_path(paths, lengths, ["S", "R", "S"])
 
     return paths
 
@@ -134,122 +136,150 @@ def polar(x: float, y: float) -> tuple[float, float]:
 
 
 def left_straight_left(x: float, y: float, phi: float) -> _Segments:
+    """L+ S+ L+, equation 8.1"""
     u, t = polar(x - math.sin(phi), y - 1.0 + math.cos(phi))
-    if t >= 0.0:
-        v = base.wrap_0_2pi(phi - t)
-        if v >= 0.0:
-            return True, t, u, v
-
-    return False, 0.0, 0.0, 0.0
-
-
-def left_right_left(x: float, y: float, phi: float) -> _Segments:
-    u1, t1 = polar(x - math.sin(phi), y - 1.0 + math.cos(phi))
-
-    if u1 <= 4.0:
-        u = -2.0 * math.asin(0.25 * u1)
-        t = base.wrap_0_2pi(t1 + 0.5 * u + math.pi)
-        v = base.wrap_0_2pi(phi - t + u)
-
-        if t >= 0.0 >= u:
-            return True, t, u, v
-
-    return False, 0.0, 0.0, 0.0
-
-
-def curve_curve_curve(
-    x: float, y: float, phi: float, paths: list[_Path]
-) -> list[_Path]:
-    flag, t, u, v = left_right_left(x, y, phi)
-    if flag:
-        paths = set_path(paths, [t, u, v], ["L", "R", "L"])
-
-    flag, t, u, v = left_right_left(-x, y, -phi)
-    if flag:
-        paths = set_path(paths, [-t, -u, -v], ["L", "R", "L"])
-
-    flag, t, u, v = left_right_left(x, -y, -phi)
-    if flag:
-        paths = set_path(paths, [t, u, v], ["R", "L", "R"])
-
-    flag, t, u, v = left_right_left(-x, -y, phi)
-    if flag:
-        paths = set_path(paths, [-t, -u, -v], ["R", "L", "R"])
-
-    # backwards
-    xb = x * math.cos(phi) + y * math.sin(phi)
-    yb = x * math.sin(phi) - y * math.cos(phi)
-
-    flag, t, u, v = left_right_left(xb, yb, phi)
-    if flag:
-        paths = set_path(paths, [v, u, t], ["L", "R", "L"])
-
-    flag, t, u, v = left_right_left(-xb, yb, -phi)
-    if flag:
-        paths = set_path(paths, [-v, -u, -t], ["L", "R", "L"])
-
-    flag, t, u, v = left_right_left(xb, -yb, -phi)
-    if flag:
-        paths = set_path(paths, [v, u, t], ["R", "L", "R"])
-
-    flag, t, u, v = left_right_left(-xb, -yb, phi)
-    if flag:
-        paths = set_path(paths, [-v, -u, -t], ["R", "L", "R"])
-
-    return paths
-
-
-def curve_straight_curve(
-    x: float, y: float, phi: float, paths: list[_Path]
-) -> list[_Path]:
-    flag, t, u, v = left_straight_left(x, y, phi)
-    if flag:
-        paths = set_path(paths, [t, u, v], ["L", "S", "L"])
-
-    flag, t, u, v = left_straight_left(-x, y, -phi)
-    if flag:
-        paths = set_path(paths, [-t, -u, -v], ["L", "S", "L"])
-
-    flag, t, u, v = left_straight_left(x, -y, -phi)
-    if flag:
-        paths = set_path(paths, [t, u, v], ["R", "S", "R"])
-
-    flag, t, u, v = left_straight_left(-x, -y, phi)
-    if flag:
-        paths = set_path(paths, [-t, -u, -v], ["R", "S", "R"])
-
-    flag, t, u, v = left_straight_right(x, y, phi)
-    if flag:
-        paths = set_path(paths, [t, u, v], ["L", "S", "R"])
-
-    flag, t, u, v = left_straight_right(-x, y, -phi)
-    if flag:
-        paths = set_path(paths, [-t, -u, -v], ["L", "S", "R"])
-
-    flag, t, u, v = left_straight_right(x, -y, -phi)
-    if flag:
-        paths = set_path(paths, [t, u, v], ["R", "S", "L"])
-
-    flag, t, u, v = left_straight_right(-x, -y, phi)
-    if flag:
-        paths = set_path(paths, [-t, -u, -v], ["R", "S", "L"])
-
-    return paths
+    v = base.wrap_mpi_pi(phi - t)
+    return t >= -_EPS and v >= -_EPS, [t, u, v]
 
 
 def left_straight_right(x: float, y: float, phi: float) -> _Segments:
+    """L+ S+ R+, equation 8.2"""
     u1, t1 = polar(x + math.sin(phi), y - 1.0 - math.cos(phi))
-    u1 = u1**2
-    if u1 >= 4.0:
-        u = math.sqrt(u1 - 4.0)
-        theta = math.atan2(2.0, u)
-        t = base.wrap_0_2pi(t1 + theta)
-        v = base.wrap_0_2pi(t - phi)
+    if u1 < 2.0:
+        return False, []
+    u = math.sqrt(u1**2 - 4.0)
+    t = base.wrap_mpi_pi(t1 + math.atan2(2.0, u))
+    v = base.wrap_mpi_pi(t - phi)
+    return t >= -_EPS and v >= -_EPS, [t, u, v]
 
-        if t >= 0.0 and v >= 0.0:
-            return True, t, u, v
 
-    return False, 0.0, 0.0, 0.0
+def left_right_left(x: float, y: float, phi: float) -> _Segments:
+    """L+ R- L+ and L+ R- L-, equations 8.3 and 8.4"""
+    u1, t1 = polar(x - math.sin(phi), y - 1.0 + math.cos(phi))
+    if u1 > 4.0:
+        return False, []
+    u = -2.0 * math.asin(0.25 * u1)
+    t = base.wrap_mpi_pi(t1 + 0.5 * u + math.pi)
+    v = base.wrap_mpi_pi(phi - t + u)
+    return t >= -_EPS, [t, u, v]
+
+
+def _outer_arcs(
+    u: float, v: float, xi: float, eta: float, phi: float
+) -> tuple[float, float]:
+    """First and last arc of a four arc path whose middle arcs are u and v"""
+    delta = base.wrap_mpi_pi(u - v)
+    a = math.sin(u) - math.sin(delta)
+    b = math.cos(u) - math.cos(delta) - 1.0
+    t = math.atan2(eta * a - xi * b, xi * a + eta * b)
+    if 2.0 * (math.cos(delta) - math.cos(v) - math.cos(u)) + 3.0 < 0.0:
+        t += math.pi
+    t = base.wrap_mpi_pi(t)
+    return t, base.wrap_mpi_pi(t - u + v - phi)
+
+
+def left_right_left_right_one_cusp(x: float, y: float, phi: float) -> _Segments:
+    """L+ R+ L- R-, equation 8.7"""
+    xi = x + math.sin(phi)
+    eta = y - 1.0 - math.cos(phi)
+    rho = 0.25 * (2.0 + math.hypot(xi, eta))
+    if rho > 1.0:
+        return False, []
+    u = math.acos(rho)
+    t, v = _outer_arcs(u, -u, xi, eta, phi)
+    return t >= -_EPS and v <= _EPS, [t, u, -u, v]
+
+
+def left_right_left_right_two_cusps(x: float, y: float, phi: float) -> _Segments:
+    """L+ R- L- R+, equation 8.8"""
+    xi = x + math.sin(phi)
+    eta = y - 1.0 - math.cos(phi)
+    rho = (20.0 - xi**2 - eta**2) / 16.0
+    if not 0.0 <= rho <= 1.0:
+        return False, []
+    u = -math.acos(rho)
+    t, v = _outer_arcs(u, u, xi, eta, phi)
+    return t >= -_EPS and v >= -_EPS, [t, u, u, v]
+
+
+def left_right90_straight_left(x: float, y: float, phi: float) -> _Segments:
+    """L+ R-(pi/2) S- L-, equation 8.9"""
+    rho, theta = polar(x - math.sin(phi), y - 1.0 + math.cos(phi))
+    if rho < 2.0:
+        return False, []
+    r = math.sqrt(rho**2 - 4.0)
+    u = 2.0 - r
+    t = base.wrap_mpi_pi(theta + math.atan2(r, -2.0))
+    v = base.wrap_mpi_pi(phi - math.pi / 2 - t)
+    return t >= -_EPS and u <= _EPS and v <= _EPS, [t, -math.pi / 2, u, v]
+
+
+def left_right90_straight_right(x: float, y: float, phi: float) -> _Segments:
+    """L+ R-(pi/2) S- R-, equation 8.10"""
+    rho, t = polar(1.0 + math.cos(phi) - y, x + math.sin(phi))
+    u = 2.0 - rho
+    v = base.wrap_mpi_pi(t + math.pi / 2 - phi)
+    return t >= -_EPS and u <= _EPS and v <= _EPS, [t, -math.pi / 2, u, v]
+
+
+def left_right90_straight_left90_right(x: float, y: float, phi: float) -> _Segments:
+    """L+ R-(pi/2) S- L-(pi/2) R+, equation 8.11"""
+    xi = x + math.sin(phi)
+    eta = y - 1.0 - math.cos(phi)
+    rho = math.hypot(xi, eta)
+    if rho < 2.0:
+        return False, []
+    u = 4.0 - math.sqrt(rho**2 - 4.0)
+    t = base.wrap_mpi_pi(
+        math.atan2((4.0 - u) * xi - 2.0 * eta, -2.0 * xi + (u - 4.0) * eta)
+    )
+    v = base.wrap_mpi_pi(t - phi)
+    return (
+        t >= -_EPS and u <= _EPS and v >= -_EPS,
+        [t, -math.pi / 2, u, -math.pi / 2, v],
+    )
+
+
+# The families of path that Reeds and Shepp show to be sufficient. The last column
+# is whether the family, driven from the goal to the start, is another family.
+_FAMILIES: list[tuple[Callable[[float, float, float], _Segments], str, bool]] = [
+    (left_straight_left, "LSL", False),
+    (left_straight_right, "LSR", False),
+    (left_right_left, "LRL", True),
+    (left_right_left_right_one_cusp, "LRLR", False),
+    (left_right_left_right_two_cusps, "LRLR", False),
+    (left_right90_straight_left, "LRSL", True),
+    (left_right90_straight_right, "LRSR", True),
+    (left_right90_straight_left90_right, "LRSLR", False),
+]
+
+
+def curve_paths(x: float, y: float, phi: float, paths: list[_Path]) -> list[_Path]:
+    """Add the feasible paths of every family, and of its mirror images"""
+    # the goal as seen when the path is followed backwards
+    xb = x * math.cos(phi) + y * math.sin(phi)
+    yb = x * math.sin(phi) - y * math.cos(phi)
+
+    for solve, word, reversible in _FAMILIES:
+        for backwards in (False, True) if reversible else (False,):
+            px, py = (xb, yb) if backwards else (x, y)
+            # timeflip swaps forward and reverse, reflect swaps left and right
+            for timeflip in (1.0, -1.0):
+                for reflect in (1.0, -1.0):
+                    flag, lengths = solve(
+                        timeflip * px, reflect * py, timeflip * reflect * phi
+                    )
+                    if not flag:
+                        continue
+                    lengths = [timeflip * length for length in lengths]
+                    ctypes = list(word)
+                    if reflect < 0:
+                        ctypes = [{"L": "R", "R": "L"}.get(c, c) for c in ctypes]
+                    if backwards:
+                        lengths.reverse()
+                        ctypes.reverse()
+                    paths = set_path(paths, lengths, ctypes)
+    return paths
 
 
 def generate_path(
@@ -275,8 +305,7 @@ def generate_path(
     # build a list of possible paths
     paths: list[_Path] = []
     paths = straight_curve_straight(x, y, dth, paths)
-    paths = curve_straight_curve(x, y, dth, paths)
-    paths = curve_curve_curve(x, y, dth, paths)
+    paths = curve_paths(x, y, dth, paths)
 
     return paths
 
@@ -336,16 +365,17 @@ def generate_local_course(
     py = [0.0 for _ in range(n_point)]
     pyaw = [0.0 for _ in range(n_point)]
     directions = [0.0 for _ in range(n_point)]
-    ind = 1
+    ind = 0
 
-    if lengths[0] > 0.0:
-        directions[0] = 1
-    else:
-        directions[0] = -1
+    # a segment of no length has no direction, and would look like a cusp
+    segments = [(m, l) for m, l in zip(mode, lengths) if abs(l) > 1e-12]
+
+    directions[0] = -1 if segments and segments[0][1] < 0.0 else 1
 
     ll = 0.0
+    l_prev = 0.0
 
-    for m, l, i in zip(mode, lengths, range(len(mode))):
+    for m, l in segments:
         if l > 0.0:
             d = step_size
         else:
@@ -354,11 +384,14 @@ def generate_local_course(
         # set origin state
         ox, oy, oyaw = px[ind], py[ind], pyaw[ind]
 
-        ind -= 1
-        if i >= 1 and (lengths[i - 1] * lengths[i]) > 0:
+        if l_prev * l > 0:
+            # same direction, keep the spacing and drop the end of the last segment
+            ind -= 1
             pd = -d - ll
         else:
-            pd = d - ll
+            # start of the path or a cusp, which stays on the path
+            pd = d
+        l_prev = l
 
         while abs(pd) <= abs(l):
             ind += 1
@@ -474,9 +507,9 @@ class ReedsSheppPlanner(PlannerBase):
     Motion               Bidirectional
     ==================   ========================
 
-    Creates a planner that finds the path between two configurations in the
-    plane using forward and backward motion.  The path comprises upto 3 segments
-    that are straight lines, or arcs with  curvature of :math:`\pm`
+    Creates a planner that finds the shortest path between two configurations in
+    the plane using forward and backward motion.  The path comprises upto 5
+    segments that are straight lines, or arcs with  curvature of :math:`\pm`
     ``curvature``.
 
     Example:
@@ -525,7 +558,8 @@ class ReedsSheppPlanner(PlannerBase):
         :return: path and status
         :rtype: ndarray(N,3), namedtuple
 
-        The path comprises points equally spaced at a distance of ``stepsize``.
+        The path comprises points equally spaced at a distance of ``stepsize``,
+        and the cusps where the direction of travel is reversed.
 
         The returned status value has elements:
 

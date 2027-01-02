@@ -113,7 +113,9 @@ class TestPlanners(unittest.TestCase):
 
         self.assertIsInstance(path, np.ndarray)
         # Keep the terminal pose, whose x coordinate is zero in the local frame.
-        self.assertEqual(path.shape, (66, 3))
+        self.assertEqual(path.shape, (30, 3))
+        # the shortest path, not a full turn
+        self.assertAlmostEqual(status.length, 2.636232, places=5)
         nt.assert_allclose(path[0], start, atol=1e-12)
         nt.assert_allclose(path[-1], goal, atol=1e-12)
         self.assertEqual(status.__class__.__name__, "ReedsSheppStatus")
