@@ -923,6 +923,9 @@ class DHRobot(Robot):
         :meth:`ets` already ends with the robot's own tool, so when no
         explicit tool is given the extra tool is the identity, otherwise
         the tool would be applied twice.
+
+        :param tool: an extra tool transform, or None for the robot's own tool
+        :returns: the transform to apply after :meth:`ets`
         """
         if tool is None:
             return SE3()
