@@ -73,6 +73,8 @@ repository = "https://github.com/petercorke/robotics-toolbox-python"
 
 swift = ["swift-sim>=2.0.0", "websockets"]
 
+mujoco = ["mujoco>=3.3", "trimesh", "pycollada"]
+
 collision = ["coal; sys_platform != 'win32'", "trimesh"]
 
 qp = ["qpsolvers", "quadprog"]
@@ -260,6 +262,7 @@ module = [
     "roboticstoolbox.backends",
     "roboticstoolbox.backends.Connector",
     "roboticstoolbox.backends.swift",
+    "roboticstoolbox.backends.mujoco",
     "roboticstoolbox.backends.PyPlot.PyPlot",
     "roboticstoolbox.backends.PyPlot.PyPlot2",
     "roboticstoolbox.backends.PyPlot.RobotPlot",

@@ -111,6 +111,37 @@ jobs:
       - name: Test
         run: pytest tests/ -m "not slow" --timeout=50 --timeout_method=thread -q
 
+  # The MuJoCo backend's packages are not in `dev`, so its tests are skipped in the
+  # jobs above and run here.
+  mujoco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package
+        run: pip install .[dev,mujoco]
+
+      - name: Install OpenGL for drawing without a window
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri
+
+      - name: Verify the extra is complete
+        # Without these the tests would skip, and the job would pass
+        run: python -c 'import mujoco, trimesh, collada'
+        env:
+          MUJOCO_GL: egl
+
+      - name: Test
+        env:
+          MUJOCO_GL: egl
+        run: pytest tests/test_mujoco_backend.py --timeout=50 --timeout_method=thread -q -rs
+
   all-tests-passed:
     name: All tests passed
     needs: [test-core, test]
