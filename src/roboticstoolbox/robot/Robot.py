@@ -2069,12 +2069,28 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         # physically independent of joint_B's angle, silently misattributing
         # its torque contribution to the wrong joint (#483).
         group_of_link_idx: dict[int, int] = {}
+
+        # Pose of each static link in the frame of the joint that carries it, or in
+        # the root frame if there is none. It follows .parent, since several static
+        # links can be mounted on the same link. A link that is not in the dict
+        # coincides with that frame.
+        static_pose: dict[int, SE3] = {}
         for i, link in enumerate(self.links):
             if link.isjoint:
                 link_groups.append([i])
                 group_of_link_idx[i] = len(link_groups) - 1
-            elif link.parent is not None:
-                group_idx = group_of_link_idx.get(self.links.index(link.parent))
+                continue
+
+            parent_idx = None if link.parent is None else self.links.index(link.parent)
+            T_parent = None if parent_idx is None else static_pose.get(parent_idx)
+            if len(link.ets) > 0:
+                T_link = SE3(link.A())
+                static_pose[i] = T_link if T_parent is None else T_parent * T_link
+            elif T_parent is not None:
+                static_pose[i] = T_parent
+
+            if parent_idx is not None:
+                group_idx = group_of_link_idx.get(parent_idx)
                 if group_idx is not None:
                     link_groups[group_idx].append(i)
                     group_of_link_idx[i] = group_idx
@@ -2093,17 +2109,11 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
             # I_int with the wrong moment arm relative to this joint
             # (effectively r=0), which for a non-negligible offset silently
             # drops its contribution to this joint's torque (#636, #483).
-            past_joint = False
-            T_from_joint = None
             for idx in group:
                 link = self.links[idx]
 
-                if past_joint:
-                    T_from_joint = (
-                        SE3(link.A())
-                        if T_from_joint is None
-                        else T_from_joint * SE3(link.A())
-                    )
+                T_from_joint = static_pose.get(idx)
+                if T_from_joint is not None:
                     r = T_from_joint.R @ np.asarray(link.r) + T_from_joint.t
                     Ir = T_from_joint.R @ link.I @ T_from_joint.R.T
                     I_int = I_int + SpatialInertia(m=link.m, r=r, I=Ir)
@@ -2115,7 +2125,6 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
                     # its axis, as in fkine and the Jacobians (#1011)
                     sj = link.v.s  # type: ignore[attr-defined]  # ET, not ET2
                     s.append(-sj if link.v.isflip else sj)
-                    past_joint = True
 
             I[i] = I_int
 
@@ -2165,9 +2174,13 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
                 # transform from parent(j) to j: joint.A() already
                 # incorporates any fixed transform within the joint link's
                 # own ETS (the joint variable is guaranteed to be the last
-                # element of its segment -- see this method's docstring),
-                # so no further composition is needed.
+                # element of its segment -- see this method's docstring).
                 Xup_int = SE3(joint.A(qk[jindex]))  # type: ignore[arg-type]
+                if joint.parent is not None:
+                    # static links sandwiched between the two joints
+                    T_parent = static_pose.get(self.links.index(joint.parent))
+                    if T_parent is not None:
+                        Xup_int = T_parent * Xup_int
                 Xup[j] = Xup_int.inv()
 
                 # group_of_link_idx also covers a joint whose immediate

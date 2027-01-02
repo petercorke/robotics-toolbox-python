@@ -402,6 +402,55 @@ class TestERobot(unittest.TestCase):
             expected = -2.0 * 9.81 * 0.35 * cos(q)
             self.assertAlmostEqual(tau[0], expected, places=9)
 
+    def test_invdyn_rotated_base_mounted_static_link(self):
+        # The static link between the root and the first joint turns the joint axis
+        # from vertical to horizontal, so the joint carries the link as a pendulum:
+        # Rz(q) after Rx(90 deg) is a rotation about the world -y axis.
+        base = Link(ets=ETS(ET.Rx(pi / 2)), name="base")
+        joint1 = Link(ets=ETS(ET.Rz()), m=1, r=[0.5, 0, 0], parent=base, name="joint1")
+        robot = ERobot([base, joint1], name="rotated base then joint")
+
+        for q in (0.0, 0.5, -1.2):
+            nt.assert_allclose(robot.gravload([q]), [9.81 * 0.5 * cos(q)], atol=1e-9)
+
+    def test_invdyn_offset_by_sandwiched_static_link(self):
+        # joint1 (Ry) -> static (tx(1), massless) -> joint2 (Ry, m=1 at x=0.5): the
+        # two-link arm of test_invdyn, with the first link split into a joint and a
+        # fixed offset. joint1 feels the mass of the second link at the offset.
+        l1 = Link(ets=ETS(ET.Ry()), name="l1")
+        offset = Link(ets=ETS(ET.tx(1)), parent=l1, name="offset")
+        l2 = Link(ets=ETS(ET.Ry()), m=1, r=[0.5, 0, 0], parent=offset, name="l2")
+        robot = ERobot([l1, offset, l2], name="joint, static offset, joint")
+
+        for q1, q2 in ((0.0, 0.0), (0.4, -1.1), (-0.8, 2.0)):
+            outer = -9.81 * 0.5 * cos(q1 + q2)
+            nt.assert_allclose(
+                robot.gravload([q1, q2]), [-9.81 * cos(q1) + outer, outer], atol=1e-9
+            )
+            # planar two-link arm: a1 = 1, r2 = 0.5, m2 = 1
+            m12 = 0.25 + 0.5 * cos(q2)
+            nt.assert_allclose(
+                robot.inertia([q1, q2]),
+                [[1 + 0.25 + cos(q2), m12], [m12, 0.25]],
+                atol=1e-9,
+            )
+
+    def test_invdyn_static_links_side_by_side(self):
+        # Two static links on the same joint, e.g. a tool and a camera, are each
+        # placed from that joint, not one after the other.
+        joint1 = Link(ets=ETS(ET.Ry()), name="joint1")
+        tool = Link(ets=ETS(ET.tx(1)), m=2, r=[0, 0, 0], parent=joint1, name="tool")
+        camera = Link(
+            ets=ETS(ET.tx(0.3)), m=1, r=[0, 0, 0], parent=joint1, name="camera"
+        )
+        robot = ERobot([joint1, tool, camera], name="two static links on a joint")
+
+        for q in (0.0, 0.5, -1.2):
+            nt.assert_allclose(
+                robot.gravload([q]), [-9.81 * (2 * 1 + 1 * 0.3) * cos(q)], atol=1e-9
+            )
+        nt.assert_allclose(robot.inertia([0.2]), [[2 * 1 + 0.3**2]], atol=1e-9)
+
     def test_jointdynamics_static_links(self):
         # jointdynamics returns one (J, B) per joint, in joint order, when the
         # robot also has static links (a base before the first joint, a
