@@ -919,7 +919,9 @@ def jtraj(
     :type qd0: array_like(n), optional
     :param qd1: final velocity, defaults to zero
     :type qd1: array_like(n), optional
-    :raises ValueError: ``q0``, ``qf``, ``qd0`` and ``qd1`` are not the same size
+    :raises ValueError: ``q0``, ``qf``, ``qd0`` and ``qd1`` are not the same size,
+        the time vector has fewer than two samples, or its duration is zero or
+        non-finite
     :return: trajectory
 
     - ``tg = jtraj(q0, qf, N)`` is a joint space trajectory where the joint
@@ -943,6 +945,9 @@ def jtraj(
         assumed that the time vector starts at zero. A time vector with fewer than
         two samples raises ``ValueError``.
 
+    .. versionchanged:: 1.6.1
+        A time vector with a zero or non-finite duration raises ``ValueError``.
+
     .. rubric:: References
 
     - Robotics, Vision & Control in Python, 3e, P. Corke, Springer 2023, Chap 3.
@@ -960,6 +965,8 @@ def jtraj(
             raise ValueError("a trajectory needs at least two time samples")
         # normalize the elapsed time, as quintic does, so q0 is at tv[0]
         tscal = float(tv[-1] - tv[0])
+        if not np.isfinite(tscal) or tscal == 0:
+            raise ValueError("time vector must span a finite, non-zero duration")
         ts = (tv - tv[0]) / tscal
 
     q0_ = getvector(q0)

@@ -700,6 +700,14 @@ class TestTrajectory(unittest.TestCase):
         with self.assertRaises(ValueError):
             tr.jtraj(q1, q2, t, qd0=[1, 1])
 
+    def test_jtraj_rejects_zero_or_nonfinite_time_span(self) -> None:
+        for times in ([5.0, 5.0], [0.0, np.inf], [0.0, np.nan]):
+            with (
+                self.subTest(times=times),
+                self.assertRaisesRegex(ValueError, "finite, non-zero duration"),
+            ):
+                tr.jtraj([0.0], [1.0], times)
+
     def test_mstraj(self):
         via = np.array([[4, 1], [4, 4], [5, 2], [2, 5]])
 
