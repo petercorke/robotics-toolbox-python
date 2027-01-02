@@ -1169,6 +1169,22 @@ class TestRobot(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.jacobm(axes="abcdef")  # type: ignore
 
+    def test_jacobm_given_hessian(self):
+        # hessian0 returns ndarray(n,6,n), which for the 7-joint Panda is not
+        # 6xnxn
+        r = rtb.models.Panda()
+        q = r.qr
+        J = r.jacob0(q)
+        H = r.hessian0(q)
+
+        for axes in ("all", "trans", "rot"):
+            nt.assert_almost_equal(
+                r.jacobm(q, J=J, H=H, axes=axes), r.jacobm(q, J=J, axes=axes)
+            )
+
+        with self.assertRaises(ValueError):
+            r.jacobm(q, J=J, H=H[:, :, :-1])
+
     @skip_no_collision_checking
     def test_collided2(self):
         p = rtb.models.Panda()

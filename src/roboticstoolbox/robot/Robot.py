@@ -1114,9 +1114,9 @@ class Robot(BaseRobot[Link], RobotKinematicsMixin):
         # else:
         #     verifymatrix(H, (6, self.n, self.n))
         elif not isinstance(H, np.ndarray):
-            raise TypeError("Hessian must be numpy array of shape 6xnxn")
-        elif H.shape != (6, self.n, self.n):
-            raise ValueError("Hessian must be numpy array of shape 6xnxn")
+            raise TypeError("Hessian must be numpy array of shape nx6xn")
+        elif H.shape != (n, 6, n):
+            raise ValueError("Hessian must be numpy array of shape nx6xn")
 
         manipulability = self.manipulability(
             q,
