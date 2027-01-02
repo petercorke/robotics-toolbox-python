@@ -21,8 +21,7 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 
 import numpy as np
-from spatialmath import SE3
-from spatialmath.base import angvec2r, tr2rpy, unitvec_norm
+from spatialmath import SE3, SO3
 from xacrodoc import XacroDoc, packages
 
 from roboticstoolbox.tools.types import NDArray
@@ -396,22 +395,30 @@ def _links_from_urdf(urdf: URDF) -> Any:
         parentlink = elinkdict[joint.parent]
 
         childlink._parent = parentlink
-        childlink._joint_name = joint.name
 
         trans = SE3(joint.origin).t
         rot = joint.rpy
 
-        ets: Any
-        if np.count_nonzero(joint.axis) < 2:
-            ets = ET.SE3(SE3(trans) * SE3.RPY(rot))
-        else:
-            v = joint.axis
-            u, n = unitvec_norm(v)
-            R = angvec2r(n, u)
-            R_total = SE3.RPY(joint.rpy) * R
-            rpy = tr2rpy(R_total)
-            ets = ET.SE3(SE3(trans) * SE3.RPY(rpy))
+        # the link that moves with the joint variable
+        jointlink = childlink
+
+        ets: Any = ET.SE3(SE3(trans) * SE3.RPY(rot))
+        moves = joint.joint_type in ("revolute", "continuous", "prismatic")
+        if moves and np.count_nonzero(joint.axis) > 1:
+            # There is no elementary transform about or along a tilted axis, so turn
+            # the z-axis onto it and use Rz or tz: origin * R * Rz(q) * R^-1. The
+            # variable must come last in a link, so R^-1 is the constant transform of
+            # the child link and the rest belongs to an extra, massless link. That
+            # keeps the frame of the child link where the URDF puts it.
+            R = SE3(SO3.RotatedVector([0, 0, 1], joint.axis))
+            ets = ets * ET.SE3(R)
             joint.axis = [0, 0, 1]
+
+            jointlink = Link(name=f"{joint.name}_axis", parent=parentlink)
+            elinks.insert(elinks.index(childlink), jointlink)
+            childlink._parent = jointlink
+            childlink.ets = ETS(ET.SE3(R.inv()))
+        jointlink._joint_name = joint.name
 
         var = None
         if joint.joint_type in ("revolute", "continuous"):
@@ -447,26 +454,26 @@ def _links_from_urdf(urdf: URDF) -> Any:
         if isinstance(ets, ET):
             ets = ETS(ets)
 
-        childlink.ets = ets
+        jointlink.ets = ets
 
         try:
-            if childlink.isjoint:
+            if jointlink.isjoint:
                 if joint.limit.lower is not None and joint.limit.upper is not None:
-                    childlink.qlim = [joint.limit.lower, joint.limit.upper]
-                childlink.qdlim = joint.limit.velocity
-                childlink.tlim = joint.limit.effort
+                    jointlink.qlim = [joint.limit.lower, joint.limit.upper]
+                jointlink.qdlim = joint.limit.velocity
+                jointlink.tlim = joint.limit.effort
         except AttributeError:
             pass
 
         try:
             if joint.dynamics.friction is not None:
-                childlink.B = joint.dynamics.friction
+                jointlink.B = joint.dynamics.friction
         except AttributeError:
             pass
 
         for t in urdf.transmissions:
             if t.name == joint.name:
-                childlink.G = t.actuators[0].mechanicalReduction
+                jointlink.G = t.actuators[0].mechanicalReduction
 
     return elinks, urdf.name
 
@@ -500,6 +507,11 @@ def URDF_file(
     package lookup only auto-discovers directories that are already known by
     name, it doesn't fall back to searching by content. See ``LBR.py`` for a
     real example.
+
+    A joint with an axis that is not along x, y or z becomes two links: an extra,
+    massless link with the joint, named after the joint with the suffix ``_axis``,
+    and the child link, fixed to it. The frame of the child link is the one in the
+    URDF.
 
     :raises FileNotFoundError: if ``file`` is a path that does not exist
     :raises URDFError: if xacro cannot expand the file, or the result is not
