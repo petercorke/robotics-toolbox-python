@@ -459,8 +459,11 @@ def _links_from_urdf(urdf: URDF) -> Any:
             pass
 
         try:
+            # URDF damping is viscous friction, friction is Coulomb friction
+            if joint.dynamics.damping is not None:
+                childlink.B = joint.dynamics.damping
             if joint.dynamics.friction is not None:
-                childlink.B = joint.dynamics.friction
+                childlink.Tc = joint.dynamics.friction
         except AttributeError:
             pass
 
